@@ -62,7 +62,20 @@ Every push to `main` automatically runs unit tests (`testDebugUnitTest`), Androi
 - `BudsPro-v<version>-arm64.apk`
 - `BudsPro-v<version>-arm64.apk.sha256`
 
-To sign automated releases with your own key, add the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`; otherwise CI falls back to the repository debug keystore.
+To sign automated releases with your own key (you can safely reuse an existing `release.jks` from another app since this app has its own package ID `dev.pk.budspro`):
+
+1. Encode your keystore to Base64 locally and verify its alias with `keytool -list -keystore release.jks`:
+   - **macOS:** `base64 -i release.jks | pbcopy`
+   - **Linux:** `base64 -w 0 release.jks`
+   - **Windows (PowerShell):** `[Convert]::ToBase64String([IO.File]::ReadAllBytes("release.jks")) | Set-Clipboard`
+2. On GitHub, open **Settings → Secrets and variables → Actions → New repository secret** and add:
+   - `KEYSTORE_BASE64` — pasted Base64 contents of `release.jks`
+   - `KEYSTORE_PASSWORD` — your keystore store password
+   - `KEY_ALIAS` — alias name inside your `release.jks`
+   - `KEY_PASSWORD` — password for that key alias
+3. Push to `main` (or open **Actions → Release → Run workflow**) to start building and releasing your signed ARM64 APK.
+
+If any secret is omitted, CI falls back to the repository debug keystore.
 
 <details>
 <summary>Suggested GitHub "About" description &amp; topics</summary>

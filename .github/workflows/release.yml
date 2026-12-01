@@ -79,7 +79,7 @@ jobs:
           mkdir -p keystore
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             echo "Using release keystore from repository secrets"
-            echo "$KEYSTORE_BASE64" | base64 --decode > keystore/release.jks
+            printf '%s' "$KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > keystore/release.jks
             {
               echo "storeFile=release.jks"
               echo "storePassword=$KEYSTORE_PASSWORD"
@@ -101,6 +101,7 @@ jobs:
 
       - name: Test, lint, and build arm64 release APK
         run: |
+          chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease \
             -PciVersionCode="$VERSION_CODE" \
             -PciVersionName="$VERSION"

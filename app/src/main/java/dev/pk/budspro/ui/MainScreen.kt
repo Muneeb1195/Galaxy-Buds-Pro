@@ -1,81 +1,127 @@
-@file:OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@file:OptIn(
+    ExperimentalMaterial3Api::class,
+    ExperimentalMaterial3ExpressiveApi::class,
+)
 
 package dev.pk.budspro.ui
 
 import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.LoadingIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.MediumTopAppBar
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.pk.budspro.Buds
-import dev.pk.budspro.GuardService
+import dev.pk.budspro.FotaState
 import dev.pk.budspro.Link
+import dev.pk.budspro.R
 import dev.pk.budspro.protocol.BudsState
 import dev.pk.budspro.protocol.NoiseMode
-import dev.pk.budspro.protocol.Placement
-import dev.pk.budspro.protocol.TouchOption
+import dev.pk.budspro.ui.components.BatteryHeroDeck
+import dev.pk.budspro.ui.components.ExpressiveConnectedButtonGroup
+import dev.pk.budspro.ui.components.ExpressiveHintBanner
+import dev.pk.budspro.ui.components.ExpressiveSectionCard
+import dev.pk.budspro.ui.components.ExpressiveSwitchRow
+import dev.pk.budspro.ui.components.FastPairSheet
+import dev.pk.budspro.ui.components.FirmwareTransferPopupDialog
+import dev.pk.budspro.ui.components.SoftwareUpdateFooterCard
+import dev.pk.budspro.ui.components.SoftwareUpdateSheet
+import dev.pk.budspro.ui.components.SoundAndConnectivitySection
+import dev.pk.budspro.ui.components.TouchAndFindSection
+import dev.pk.budspro.ui.icons.BudsIcons
 
 @Composable
 fun MainScreen() {
-    val context = LocalContext.current
     var granted by remember { mutableStateOf(Buds.hasPermission()) }
+    var showUpdateSheet by rememberSaveable { mutableStateOf(false) }
+    var showFlashPopup by rememberSaveable { mutableStateOf(false) }
+    var showFastPairSheet by rememberSaveable { mutableStateOf(false) }
+
     val btPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
         granted = it
         Buds.wake()
     }
-    val notifPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+
+    val link by Buds.link.collectAsStateWithLifecycle()
+    val state by Buds.state.collectAsStateWithLifecycle()
+    val lock by Buds.prefs.lockTouch.collectAsStateWithLifecycle()
+    val fotaState by Buds.fotaState.collectAsStateWithLifecycle()
+    val fastPairState by Buds.fastPairState.collectAsStateWithLifecycle()
+    val failures by Buds.failures.collectAsStateWithLifecycle()
+    val connected = link == Link.CONNECTED && state.hasStatus
 
     LaunchedEffect(Unit) {
         if (!granted) btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT)
+    }
+    LaunchedEffect(fotaState) {
+        when (fotaState) {
+            is FotaState.Transferring -> {
+                showFlashPopup = true
+                showUpdateSheet = false
+            }
+            is FotaState.Idle, FotaState.Checking, is FotaState.Downloading, is FotaState.ReadyToFlash -> {
+                showFlashPopup = false
+            }
+            is FotaState.Succeeded, is FotaState.Failed -> Unit
+        }
     }
     LifecycleStartEffect(Unit) {
         granted = Buds.hasPermission()
@@ -83,331 +129,505 @@ fun MainScreen() {
         onStopOrDispose { Buds.release(Buds.HOLD_UI) }
     }
 
-    val link by Buds.link.collectAsState()
-    val s by Buds.state.collectAsState()
-    val lock by Buds.prefs.lockTouch.collectAsState()
-    val guard by Buds.prefs.guard.collectAsState()
-    val failures by Buds.failures.collectAsState()
-    val connected = link == Link.CONNECTED && s.hasStatus
+    // Secondary sections default to collapsed so the top dashboard stays uncluttered.
+    var soundExpanded by rememberSaveable { mutableStateOf(false) }
+    var touchExpanded by rememberSaveable { mutableStateOf(false) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Galaxy Buds Pro") }) }) { padding ->
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (!granted) {
-                Section("Permission required") {
-                    Text("Allow access to Nearby devices so the app can talk to the earbuds.")
-                    Button(onClick = { btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) }) {
-                        Text("Allow")
-                    }
-                }
-            }
+    val scrollBehavior = TopAppBarDefaults.exitUntilCollapsedScrollBehavior()
 
-            ConnectionSection(link, s, failures, granted)
-
-            LockSection(
-                lock = lock, guard = guard, s = s, connected = connected,
-                onLock = { Buds.setLockTouch(it) },
-                onGuard = { on ->
-                    Buds.prefs.setGuard(on)
-                    if (on) {
-                        if (!hasPermission(context, Manifest.permission.POST_NOTIFICATIONS)) {
-                            notifPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        }
-                        GuardService.start(context)
-                    } else {
-                        GuardService.stop(context)
-                    }
-                },
-            )
-
-            if (connected) {
-                BatterySection(s)
-                NoiseSection(s)
-                SoundSection(s)
-                TouchSection(s, lock)
-                FindSection(s)
-                s.build?.let { build ->
+    Scaffold(
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(scrollBehavior.nestedScrollConnection),
+        contentWindowInsets = WindowInsets.safeDrawing,
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            MediumTopAppBar(
+                title = {
                     Text(
-                        "Firmware build $build · status revision ${s.extRevision}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        text = stringResource(R.string.app_title),
+                        style = MaterialTheme.typography.headlineLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                actions = {
+                    ConnectionStatusPill(link = link, hasStatus = state.hasStatus)
+                    Spacer(Modifier.width(12.dp))
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                    scrolledContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                ),
+                scrollBehavior = scrollBehavior,
+            )
+        },
+    ) { padding ->
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding),
+            contentAlignment = Alignment.TopCenter,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .widthIn(max = 640.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                    .navigationBarsPadding(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                AnimatedVisibility(
+                    visible = !granted,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    PermissionSection(
+                        onAllow = { btPermission.launch(Manifest.permission.BLUETOOTH_CONNECT) },
                     )
                 }
-            }
-            Spacer(Modifier.height(24.dp))
-        }
-    }
-}
 
-private fun hasPermission(context: Context, permission: String) =
-    context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED
+                BatteryHeroDeck(
+                    state = state,
+                    connected = connected,
+                )
 
-@Composable
-private fun Section(title: String, highlight: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
-    val colors = if (highlight) {
-        CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-    } else {
-        CardDefaults.cardColors()
-    }
-    Card(colors = colors, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
-            content()
-        }
-    }
-}
+                DevicePickerBar(
+                    link = link,
+                    connected = connected,
+                    failures = failures,
+                    granted = granted,
+                    onOpenFastPair = { showFastPairSheet = true },
+                )
 
-@Composable
-private fun SwitchRow(title: String, checked: Boolean, enabled: Boolean = true, subtitle: String? = null, onChange: (Boolean) -> Unit) {
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
-            if (subtitle != null) {
-                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            }
-        }
-        Spacer(Modifier.width(12.dp))
-        Switch(checked = checked, onCheckedChange = onChange, enabled = enabled)
-    }
-}
+                AnimatedVisibility(
+                    visible = connected,
+                    enter = fadeIn() + expandVertically(),
+                    exit = fadeOut() + shrinkVertically(),
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TouchpadLockSection(
+                            lock = lock,
+                            state = state,
+                            onLock = Buds::setLockTouch,
+                        )
 
-@Composable
-private fun ConnectionSection(link: Link, s: BudsState, failures: Int, granted: Boolean) {
-    val devices = remember(granted, link) { Buds.bondedDevices() }
-    val address by Buds.prefs.address.collectAsState()
-    val current = devices.firstOrNull { it.address == address }
-    var menu by remember { mutableStateOf(false) }
+                        QuickNoiseControlSection(state = state)
 
-    Section("Connection") {
-        val status = when (link) {
-            Link.NO_PERMISSION -> "No Bluetooth permission"
-            Link.BT_OFF -> "Bluetooth is off"
-            Link.NO_DEVICE -> "Earbuds not found among paired devices"
-            Link.CONNECTING -> "Connecting…"
-            Link.CONNECTED -> if (s.hasStatus) "Connected" else "Reading status…"
-            Link.DISCONNECTED -> "Not connected"
-        }
-        Text(status, color = if (link == Link.CONNECTED) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface)
-        if (devices.isNotEmpty()) {
-            Box {
-                OutlinedButton(onClick = { menu = true }) {
-                    Text(current?.let { Buds.deviceName(it) } ?: "Choose device")
-                }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    devices.forEach { d ->
-                        DropdownMenuItem(
-                            text = { Text("${Buds.deviceName(d)}  (${d.address})") },
-                            onClick = { menu = false; Buds.selectDevice(d.address) },
+                        SoundAndConnectivitySection(
+                            state = state,
+                            expanded = soundExpanded,
+                            onToggleExpanded = { soundExpanded = !soundExpanded },
+                        )
+
+                        TouchAndFindSection(
+                            state = state,
+                            lock = lock,
+                            expanded = touchExpanded,
+                            onToggleExpanded = { touchExpanded = !touchExpanded },
+                        )
+
+                        SoftwareUpdateFooterCard(
+                            state = state,
+                            fotaState = fotaState,
+                            onClick = { showUpdateSheet = true },
                         )
                     }
                 }
+
+                Spacer(Modifier.height(16.dp))
             }
         }
-        if (link != Link.CONNECTED && failures >= 2) {
-            Text(
-                "Make sure the earbuds are connected to this phone and not in a closed case. " +
-                    "If Galaxy Wearable runs in another profile, stop it: it may hold the earbuds' control channel.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
-}
 
-@Composable
-private fun LockSection(
-    lock: Boolean, guard: Boolean, s: BudsState, connected: Boolean,
-    onLock: (Boolean) -> Unit, onGuard: (Boolean) -> Unit,
-) {
-    Section("Touchpad", highlight = true) {
-        SwitchRow(
-            "Lock touch controls",
-            checked = lock,
-            subtitle = "Taps and holds will no longer control playback. The firmware always keeps the touch beep.",
-            onChange = onLock,
+    if (showUpdateSheet && !showFlashPopup) {
+        SoftwareUpdateSheet(
+            state = state,
+            connected = connected,
+            fotaState = fotaState,
+            onDismiss = { showUpdateSheet = false },
         )
-        if (connected && s.touchLocked != null && s.touchLocked != lock) {
-            Text(
-                if (s.touchLocked) "Earbuds currently report: locked" else "Earbuds currently report: unlocked",
-                style = MaterialTheme.typography.bodySmall,
-            )
-        }
-        HorizontalDivider()
-        SwitchRow(
-            "Background guard",
-            checked = guard,
-            subtitle = "Keeps a link to the earbuds and restores the lock right after the case or a reconnect. " +
-                "Without it the lock is re-sent on every Bluetooth connection.",
-            onChange = onGuard,
+    }
+
+    if (showFlashPopup) {
+        FirmwareTransferPopupDialog(
+            state = state,
+            fotaState = fotaState,
+            onDismiss = {
+                showFlashPopup = false
+                Buds.dismissFotaErrorOrResult()
+            },
+        )
+    }
+
+    if (showFastPairSheet) {
+        val activeTarget = remember(granted, link) { Buds.targetDevice() }
+        FastPairSheet(
+            fastPairState = fastPairState,
+            connected = connected,
+            connectedDeviceName = activeTarget?.let { Buds.deviceName(it) },
+            connectedAddress = activeTarget?.address,
+            onDismiss = { showFastPairSheet = false },
         )
     }
 }
 
 @Composable
-private fun BatterySection(s: BudsState) {
-    Section("Battery") {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-            BatteryItem("Left", s.batteryL, placementText(s.placementL))
-            BatteryItem("Right", s.batteryR, placementText(s.placementR))
-            BatteryItem("Case", s.batteryCase, null)
-        }
+private fun ConnectionStatusPill(link: Link, hasStatus: Boolean) {
+    val cs = MaterialTheme.colorScheme
+    val isConnected = link == Link.CONNECTED && hasStatus
+    val isConnecting = link == Link.CONNECTING || (link == Link.CONNECTED && !hasStatus)
+
+    val containerColor by animateColorAsState(
+        targetValue = when {
+            isConnected -> cs.secondaryContainer
+            isConnecting -> cs.primaryContainer
+            link == Link.BT_OFF || link == Link.NO_PERMISSION -> cs.errorContainer
+            else -> cs.surfaceContainerHigh
+        },
+        label = "status_pill_bg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = when {
+            isConnected -> cs.onSecondaryContainer
+            isConnecting -> cs.onPrimaryContainer
+            link == Link.BT_OFF || link == Link.NO_PERMISSION -> cs.onErrorContainer
+            else -> cs.onSurfaceVariant
+        },
+        label = "status_pill_fg",
+    )
+
+    val label = when (link) {
+        Link.NO_PERMISSION -> stringResource(R.string.status_no_permission)
+        Link.BT_OFF -> stringResource(R.string.status_bt_off)
+        Link.NO_DEVICE -> stringResource(R.string.status_no_device)
+        Link.CONNECTING -> stringResource(R.string.status_connecting)
+        Link.CONNECTED -> if (hasStatus) stringResource(R.string.status_connected) else stringResource(R.string.status_reading)
+        Link.DISCONNECTED -> stringResource(R.string.status_disconnected)
     }
-}
 
-@Composable
-private fun BatteryItem(title: String, level: Int?, note: String?) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, style = MaterialTheme.typography.labelLarge)
-        Text(level?.let { "$it%" } ?: "—", style = MaterialTheme.typography.headlineSmall)
-        if (note != null) Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-private fun placementText(p: Placement) = when (p) {
-    Placement.WEARING -> "in ear"
-    Placement.IDLE -> "out of ear"
-    Placement.IN_CASE -> "in case"
-    Placement.DISCONNECTED -> "disconnected"
-    Placement.UNKNOWN -> "—"
-}
-
-@Composable
-private fun <T> Segmented(options: List<Pair<T, String>>, selected: T?, onSelect: (T) -> Unit) {
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-        options.forEachIndexed { i, (value, label) ->
-            SegmentedButton(
-                selected = value == selected,
-                onClick = { onSelect(value) },
-                shape = SegmentedButtonDefaults.itemShape(i, options.size),
-                label = { Text(label, maxLines = 1) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun NoiseSection(s: BudsState) {
-    Section("Noise control") {
-        Segmented(
-            listOf(NoiseMode.OFF to "Off", NoiseMode.ANC to "ANC", NoiseMode.AMBIENT to "Ambient"),
-            s.noiseMode, Buds::setNoiseMode,
-        )
-        when (s.noiseMode) {
-            NoiseMode.ANC -> {
-                Text("Noise cancelling level", style = MaterialTheme.typography.bodyMedium)
-                Segmented(listOf(1 to "High", 0 to "Low"), s.ancLevel, Buds::setAncLevel)
-            }
-            NoiseMode.AMBIENT -> {
-                var value by remember(s.ambientVolume) { mutableFloatStateOf(s.ambientVolume.toFloat()) }
-                Text("Ambient sound level: ${value.toInt() + 1} of 4", style = MaterialTheme.typography.bodyMedium)
-                Slider(
-                    value = value, onValueChange = { value = it }, valueRange = 0f..3f, steps = 2,
-                    onValueChangeFinished = { Buds.setAmbientVolume(value.toInt()) },
+    Surface(
+        shape = CircleShape,
+        color = containerColor,
+        modifier = Modifier.testTag("connection_status_pill"),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (isConnecting) {
+                LoadingIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = contentColor,
+                )
+            } else {
+                Icon(
+                    imageVector = when {
+                        isConnected -> BudsIcons.BluetoothConnected
+                        link == Link.BT_OFF -> BudsIcons.BluetoothDisabled
+                        else -> BudsIcons.Bluetooth
+                    },
+                    contentDescription = null,
+                    tint = contentColor,
+                    modifier = Modifier.size(16.dp),
                 )
             }
-        }
-        HorizontalDivider()
-        SwitchRow(
-            "Voice detect",
-            checked = s.detectConversations,
-            subtitle = "When you speak, ambient sound turns on and media volume drops",
-            onChange = Buds::setDetectConversations,
-        )
-        if (s.detectConversations) {
-            Text("Return to previous mode after", style = MaterialTheme.typography.bodyMedium)
-            Segmented(listOf(0 to "5 s", 1 to "10 s", 2 to "15 s"), s.detectConversationsDuration, Buds::setDetectConversationsDuration)
-        }
-    }
-}
-
-private val EQ_PRESETS = listOf(
-    0 to "Normal", 1 to "Bass boost", 2 to "Soft", 3 to "Dynamic", 4 to "Clear", 5 to "Treble boost",
-)
-
-@Composable
-private fun SoundSection(s: BudsState) {
-    Section("Sound") {
-        Text("Equalizer", style = MaterialTheme.typography.bodyMedium)
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            EQ_PRESETS.forEach { (id, name) ->
-                FilterChip(selected = s.equalizer == id, onClick = { Buds.setEqualizer(id) }, label = { Text(name) })
-            }
-        }
-        HorizontalDivider()
-        SwitchRow(
-            "Game mode",
-            checked = s.gamingMode,
-            subtitle = "Lowest audio latency",
-            onChange = Buds::setGamingMode,
-        )
-    }
-}
-
-private val TOUCH_OPTIONS = listOf(
-    TouchOption.NOISE_CONTROL to "Noise control",
-    TouchOption.VOICE_ASSISTANT to "Voice assistant",
-    TouchOption.VOLUME to "Volume",
-    TouchOption.SPOTIFY to "Spotify",
-)
-
-@Composable
-private fun TouchSection(s: BudsState, lock: Boolean) {
-    Section("Touch controls") {
-        if (lock) {
             Text(
-                "Touch controls are locked now. These settings apply once you unlock them.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = contentColor,
+                maxLines = 1,
             )
         }
-        Text("Touch and hold", style = MaterialTheme.typography.bodyMedium)
-        TouchOptionPicker("Left", s.touchOptionL) { Buds.setTouchOptions(it, s.touchOptionR) }
-        TouchOptionPicker("Right", s.touchOptionR) { Buds.setTouchOptions(s.touchOptionL, it) }
-        HorizontalDivider()
-        SwitchRow(
-            "Double tap earbud edge",
-            checked = s.outsideDoubleTap,
-            subtitle = "A double knock near the earbud edge, detected by vibration. Best kept off: it can trigger when you adjust an earbud",
-            onChange = Buds::setOutsideDoubleTap,
-        )
     }
 }
 
 @Composable
-private fun TouchOptionPicker(side: String, value: Int, onSelect: (Int) -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-        Text(side, Modifier.weight(1f))
-        Box {
-            OutlinedButton(onClick = { menu = true }, contentPadding = PaddingValues(horizontal = 12.dp)) {
-                Text(TOUCH_OPTIONS.firstOrNull { it.first == value }?.second ?: "Other ($value)")
-            }
-            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                TOUCH_OPTIONS.forEach { (id, name) ->
-                    DropdownMenuItem(text = { Text(name) }, onClick = { menu = false; onSelect(id) })
+private fun PermissionSection(onAllow: () -> Unit) {
+    val cs = MaterialTheme.colorScheme
+    ExpressiveSectionCard(
+        title = stringResource(R.string.section_permission_title),
+        icon = BudsIcons.Security,
+        containerColor = cs.errorContainer,
+        badgeColor = cs.error,
+        iconTint = cs.onError,
+    ) {
+        Text(
+            text = stringResource(R.string.section_permission_body),
+            style = MaterialTheme.typography.bodyMedium,
+            color = cs.onErrorContainer,
+        )
+        Button(
+            onClick = onAllow,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = cs.error,
+                contentColor = cs.onError,
+            ),
+            modifier = Modifier
+                .heightIn(min = 48.dp)
+                .testTag("allow_bluetooth_button"),
+        ) {
+            Text(stringResource(R.string.action_allow_permission))
+        }
+    }
+}
+
+@Composable
+private fun DevicePickerBar(
+    link: Link,
+    connected: Boolean,
+    failures: Int,
+    granted: Boolean,
+    onOpenFastPair: () -> Unit,
+) {
+    val devices = remember(granted, link) { Buds.bondedDevices() }
+    val address by Buds.prefs.address.collectAsStateWithLifecycle()
+    val current = devices.firstOrNull { it.address == address }
+    var menuExpanded by remember { mutableStateOf(false) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Surface(
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Icon(
+                        imageVector = BudsIcons.Headphones,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = current?.let { Buds.deviceName(it) } ?: stringResource(R.string.status_no_device),
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (!connected) {
+                    FilledTonalButton(
+                        onClick = onOpenFastPair,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("fast_pair_open_button"),
+                    ) {
+                        Icon(
+                            imageVector = BudsIcons.BluetoothSearching,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.action_fast_pair))
+                    }
+                }
+
+                if (devices.isNotEmpty()) {
+                    Box {
+                        FilledTonalButton(
+                            onClick = { menuExpanded = true },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .testTag("device_picker_button"),
+                        ) {
+                            Icon(
+                                imageVector = BudsIcons.ExpandMore,
+                                contentDescription = stringResource(R.string.action_choose_device),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                        ) {
+                            devices.forEach { d ->
+                                DropdownMenuItem(
+                                    text = { Text("${Buds.deviceName(d)} (${d.address})") },
+                                    onClick = {
+                                        menuExpanded = false
+                                        Buds.selectDevice(d.address)
+                                    },
+                                )
+                            }
+                            if (connected) {
+                                HorizontalDivider()
+                                DropdownMenuItem(
+                                    text = { Text(stringResource(R.string.action_pair_another)) },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = BudsIcons.BluetoothSearching,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                    },
+                                    onClick = {
+                                        menuExpanded = false
+                                        onOpenFastPair()
+                                    },
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
+
+        if (link != Link.CONNECTED && failures >= 2) {
+            ExpressiveHintBanner(
+                text = stringResource(R.string.connection_troubleshoot_hint),
+                icon = BudsIcons.Info,
+            )
+        }
     }
 }
 
 @Composable
-private fun FindSection(s: BudsState) {
-    Section("Find my earbuds") {
-        Text(
-            "The earbuds will beep loudly. Take them out of your ears first.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+private fun TouchpadLockSection(
+    lock: Boolean,
+    state: BudsState,
+    onLock: (Boolean) -> Unit,
+) {
+    val cs = MaterialTheme.colorScheme
+    ExpressiveSectionCard(
+        title = stringResource(R.string.section_touchpad),
+        icon = if (lock) BudsIcons.Lock else BudsIcons.LockOpen,
+        emphasized = lock,
+        modifier = Modifier.testTag("touchpad_lock_card"),
+    ) {
+        ExpressiveSwitchRow(
+            title = stringResource(R.string.lock_touch_title),
+            subtitle = stringResource(R.string.lock_touch_subtitle),
+            checked = lock,
+            onCheckedChange = onLock,
+            emphasized = lock,
+            testTag = "lock_touch_switch",
         )
-        FilledTonalButton(onClick = { Buds.findEarbuds(!s.findingEarbuds) }) {
-            Text(if (s.findingEarbuds) "Stop" else "Find earbuds")
+
+        if (state.touchLocked != null && state.touchLocked != lock) {
+            ExpressiveHintBanner(
+                text = stringResource(
+                    if (state.touchLocked) R.string.lock_mismatch_locked else R.string.lock_mismatch_unlocked,
+                ),
+                icon = BudsIcons.WarningAmber,
+                containerColor = if (lock) cs.surface.copy(alpha = 0.25f) else cs.surfaceContainerHighest,
+                contentColor = if (lock) cs.onPrimaryContainer else cs.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickNoiseControlSection(state: BudsState) {
+    val cs = MaterialTheme.colorScheme
+    ExpressiveSectionCard(
+        title = stringResource(R.string.section_noise),
+        icon = BudsIcons.NoiseAware,
+        modifier = Modifier.testTag("noise_control_card"),
+    ) {
+        ExpressiveConnectedButtonGroup(
+            options = listOf(
+                Triple(NoiseMode.OFF, stringResource(R.string.noise_off), BudsIcons.NoiseControlOff),
+                Triple(NoiseMode.ANC, stringResource(R.string.noise_anc), BudsIcons.NoiseAware),
+                Triple(NoiseMode.AMBIENT, stringResource(R.string.noise_ambient), BudsIcons.Hearing),
+            ),
+            selected = state.noiseMode,
+            onSelect = Buds::setNoiseMode,
+            testTagPrefix = "noise_mode",
+        )
+
+        AnimatedVisibility(
+            visible = state.noiseMode == NoiseMode.ANC,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = stringResource(R.string.anc_level_label),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onSurfaceVariant,
+                )
+                ExpressiveConnectedButtonGroup(
+                    options = listOf(
+                        Triple(1, stringResource(R.string.anc_high), null),
+                        Triple(0, stringResource(R.string.anc_low), null),
+                    ),
+                    selected = state.ancLevel,
+                    onSelect = Buds::setAncLevel,
+                    testTagPrefix = "anc_level",
+                )
+            }
+        }
+
+        AnimatedVisibility(
+            visible = state.noiseMode == NoiseMode.AMBIENT,
+            enter = fadeIn() + expandVertically(),
+            exit = fadeOut() + shrinkVertically(),
+        ) {
+            var sliderVal by remember(state.ambientVolume) { mutableFloatStateOf(state.ambientVolume.toFloat()) }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(R.string.ambient_level_label, sliderVal.toInt() + 1),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onSurfaceVariant,
+                )
+                Slider(
+                    value = sliderVal,
+                    onValueChange = { sliderVal = it },
+                    valueRange = 0f..3f,
+                    steps = 2,
+                    onValueChangeFinished = { Buds.setAmbientVolume(sliderVal.toInt()) },
+                    modifier = Modifier.testTag("ambient_level_slider"),
+                )
+            }
+        }
+
+        HorizontalDivider(color = cs.outlineVariant)
+
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = stringResource(R.string.voice_detect_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = cs.onSurface,
+                )
+                Text(
+                    text = stringResource(R.string.voice_detect_subtitle),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = cs.onSurfaceVariant,
+                )
+            }
+            val selectedVoice: Int? = if (state.detectConversations) {
+                state.detectConversationsDuration.coerceIn(0, 2)
+            } else {
+                null
+            }
+            ExpressiveConnectedButtonGroup(
+                options = listOf(
+                    Triple(null, stringResource(R.string.noise_off), null),
+                    Triple(0, stringResource(R.string.timeout_5s), null),
+                    Triple(1, stringResource(R.string.timeout_10s), null),
+                    Triple(2, stringResource(R.string.timeout_15s), null),
+                ),
+                selected = selectedVoice,
+                onSelect = Buds::setVoiceDetectSelection,
+                testTagPrefix = "voice_detect",
+            )
         }
     }
 }

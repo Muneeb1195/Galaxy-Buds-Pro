@@ -1,72 +1,84 @@
 # Buds Pro Control
 
-A small Android app for **Samsung Galaxy Buds Pro (SM-R190)** that works without Galaxy Wearable. It started with one
-goal: a touch lock that **really stays on**. Adjusting an earbud in your ear should no longer pause or resume YouTube.
+> **GitHub Description:** Open-source Android controller for Samsung Galaxy Buds Pro (SM-R190) — persistent one-shot touchpad lock on reconnect, hardware-stored ANC/EQ/gesture settings, Samsung Fast Pair, and in-app FOTA updates without Galaxy Wearable.
+
+A lightweight Material 3 Expressive Android app for **Samsung Galaxy Buds Pro (SM-R190)** that works completely without Galaxy Wearable. It started with one goal: a touch lock that **really stays on**—adjusting an earbud in your ear should never accidentally pause or skip what you're listening to.
 
 ## Why you might want it
 
-Galaxy Wearable has a "Lock touch controls" switch, but on current Buds Pro firmware it quietly stops working. After
-you put both earbuds back in the case and take them out again, taps work again, even though Wearable still shows the
-lock as on.
+Galaxy Wearable has a "Lock touch controls" toggle, but on current Buds Pro firmware it quietly stops working. After you put both earbuds back in the case and take them out again, taps start registering once more even though Wearable still shows the lock as enabled.
 
-This app keeps the lock working. It turns the lock back on by itself:
+This app solves it cleanly without draining your battery:
 
-- every time the earbuds connect to your phone, even if the app is closed;
-- when you put an earbud in or take it out, when the second earbud joins, and whenever a tap still gets through (with
-  **Background guard** on).
+- **Config-only design with zero background service:** Every earbud setting (ANC, EQ, voice detect, touch gestures, seamless connection) is written straight to the earbuds' own memory.
+- **One-shot lock on reconnect:** Whenever your Buds Pro reconnect to your phone over Bluetooth (`ACTION_ACL_CONNECTED`), the app briefly wakes, re-sends the lock command until acknowledged, and disconnects—even if the app isn't open.
 
 ## Features
 
-- **Touch lock that stays on.** Also available as a **Quick Settings tile** ("Buds touch lock") for one-tap toggling.
-- **Background guard** (optional). It keeps a light connection to the earbuds so the lock is re-applied right away.
-  A silent notification shows the lock state and battery levels.
-- **Battery**: left, right and case, plus where each earbud is (in ear, out of ear, in the case).
-- **Noise control**: Off, Active noise cancelling or Ambient sound.
-  - ANC level: low or high.
-  - Ambient sound level.
-  - Voice detect: switches to ambient sound when you start talking, then goes back after 5, 10 or 15 s.
-- **Sound**: equalizer presets (Normal, Bass boost, Soft, Dynamic, Clear, Treble boost) and **Game mode** for lower
-  latency.
-- **Touch controls**:
-  - what touch-and-hold does on each earbud (noise control, voice assistant, volume, Spotify);
-  - double tap on the earbud edge.
-- **Find my earbuds**: makes the earbuds beep loudly.
-- Material You design that follows your wallpaper colors. No ads, no accounts, no internet permission.
+- **Touch lock that stays on.** Automatically enforced on Bluetooth reconnect, with a **Buds touch lock** Quick Settings tile for one-tap toggling.
+- **Battery & wear status.** Live Left, Right, and Case battery levels plus wear placement (in ear, out of ear, in case).
+- **Noise control.** Switch between Off, Active Noise Cancelling, and Ambient sound, plus a **Buds noise mode** Quick Settings tile.
+  - ANC strength: Low or High.
+  - Ambient sound level (1–4).
+  - Voice detect: switches to Ambient sound when you speak and restores after 5, 10, or 15 s.
+- **Sound & connectivity.** Equalizer presets (Normal, Bass boost, Soft, Dynamic, Clear, Treble boost), **Game mode** for lower latency, and **Seamless earbud connection**.
+- **Touch gestures & find.**
+  - Custom touch-and-hold actions per earbud (Noise control, Voice assistant, Volume, Spotify).
+  - Customizable touch-and-hold noise cycle (pick at least two of ANC / Ambient / Off).
+  - Double-tap earbud edge for volume.
+  - **Find my earbuds** loud chime.
+- **Samsung Fast Pair.** Scan for nearby Galaxy Buds Pro when opening the charging case and pair directly inside the app.
+- **Software updates (FOTA).** Check official Samsung SM-R190 firmware releases (with GitHub firmware archive fallback) or flash a local `.bin` file, with live transfer progress displayed in an in-app pop-up.
+- **Material 3 Expressive.** Dynamic Monet colors following your wallpaper, adaptive dark/light themes, no ads, no accounts, and zero notification permission required.
+
+## Permissions
+
+- **Nearby devices (`BLUETOOTH_CONNECT` / `BLUETOOTH_SCAN` with `neverForLocation`):** Required to talk to your earbuds over Bluetooth SPP and scan for nearby Buds Pro during Fast Pair. Location access is never requested.
+- **Internet (`INTERNET`):** Used only when you manually tap **Check for updates** or download a firmware package.
+- **Notifications:** Not requested or declared. Update progress is shown directly inside the app.
 
 ## Requirements
 
-- Android 13 or newer. The app is built for Android 17 and works on GrapheneOS.
-- Galaxy Buds Pro paired with the phone in Bluetooth settings.
-- Galaxy Wearable should **not** run at the same time, in any profile. It may hold the earbuds' control channel,
-  and then this app can't connect. The app shows a hint when that seems to be the case.
+- Android 13 or newer (`minSdk 33`, `targetSdk 36`, `arm64-v8a`). Works on GrapheneOS and stock Android.
+- Galaxy Buds Pro (SM-R190), paired via Android Bluetooth settings or the in-app **Fast Pair** sheet.
+- Galaxy Wearable should **not** run at the same time in any profile, as it can hold the earbuds' SPP control channel and block connection.
 
-## Install
+## Download & Install
 
-1. Download the latest `BudsPro-<version>.apk` from [Releases](../../releases/latest).
-2. Open it on your phone and allow installs from that source when asked.
-3. Install it in the same Android profile as the apps you watch videos in.
-4. Open the app and allow **Nearby devices**. If you turn on Background guard, allow **Notifications** too.
+1. Download the latest `BudsPro-v<version>-arm64.apk` from [Releases](../../releases/latest).
+2. Open the APK on your phone and allow installation from that source when prompted.
+3. Install it in the same Android profile as your media apps.
+4. Open **Buds Pro**, grant **Nearby devices**, and pick your earbuds (or tap **Fast Pair**).
+5. **Lock touch controls** is enabled by default. Optionally add the **Buds touch lock** and **Buds noise mode** tiles to Quick Settings.
 
-To update, install the newer APK over the old one. Your settings are kept.
+To update, install a newer release APK over your existing installation—your preferences are preserved.
 
-## Using it
+> Note: While touch lock is on, the earbuds still play their built-in touch beep when tapped. That tone comes from the earbud firmware itself and cannot be disabled, though taps will have no effect.
 
-1. Open the app. It finds your Buds Pro among paired devices; if you have several, pick them from the list.
-2. **Lock touch controls** is on by default. Leave it on.
-3. Optionally turn on **Background guard** for the most reliable lock.
-4. Optionally add the **Buds touch lock** tile to Quick Settings.
+## GitHub Releases & CI
 
-While the lock is on, the earbuds still beep when touched. The earbud firmware makes that sound and it can't be
-turned off, but the tap does nothing.
+Every push to `main` automatically runs unit tests (`testDebugUnitTest`), Android Lint (`lintRelease`), builds a minified `arm64-v8a` release APK, verifies its signature with `apksigner`, and publishes a version-tagged GitHub Release (`v<versionName>.<run_number>`) containing:
+
+- `BudsPro-v<version>-arm64.apk`
+- `BudsPro-v<version>-arm64.apk.sha256`
+
+To sign automated releases with your own key, add the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD`; otherwise CI falls back to the repository debug keystore.
+
+<details>
+<summary>Suggested GitHub "About" description &amp; topics</summary>
+
+- **Description:** `Control Samsung Galaxy Buds Pro (SM-R190) without Galaxy Wearable — reliable touch lock on reconnect, ANC/EQ/gestures, Fast Pair, and FOTA updates.`
+- **Topics:** `galaxy-buds-pro`, `android`, `kotlin`, `jetpack-compose`, `material3`, `bluetooth`, `grapheneos`, `sm-r190`
+
+</details>
 
 ## Known limitations
 
-- Only Galaxy Buds Pro (SM-R190) is supported. Other Galaxy Buds models use different commands.
-- Firmware updates, voice wake-up and seamless connection settings are not available. Use Galaxy Wearable for those,
-  then close it.
+- Only **Samsung Galaxy Buds Pro (SM-R190)** is supported. Other Galaxy Buds models use different protocol payloads.
+- Voice wake-up is not exposed in this app. Use Galaxy Wearable for that setting if needed, then close it.
 
 ## Disclaimer
 
 This project is not affiliated with Samsung. Use it at your own risk.
 
-Technical details, build instructions and the earbud protocol are documented in [AGENTS.md](AGENTS.md).
+Technical details, build instructions, and reverse-engineered protocol notes are documented in [AGENTS.md](AGENTS.md).

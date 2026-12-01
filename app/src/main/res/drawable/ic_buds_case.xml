@@ -1,0 +1,46 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+
+    <!-- Galaxy Buds Pro rounded-square clamshell charging case body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.20"
+        android:pathData="M16,10 L32,10 C37.5,10 41,13.5 41,19 L41,29 C41,34.5 37.5,38 32,38 L16,38 C10.5,38 7,34.5 7,29 L7,19 C7,13.5 10.5,10 16,10 Z" />
+
+    <!-- Top lid glossy highlight band -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillAlpha="0.18"
+        android:pathData="M16,10 L32,10 C37.5,10 41,13.5 41,19 L41,22 L7,22 L7,19 C7,13.5 10.5,10 16,10 Z" />
+
+    <!-- Case outer contour -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.3"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M16,10 L32,10 C37.5,10 41,13.5 41,19 L41,29 C41,34.5 37.5,38 32,38 L16,38 C10.5,38 7,34.5 7,29 L7,19 C7,13.5 10.5,10 16,10 Z" />
+
+    <!-- Lid parting seam with center thumb-opening notch -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="2.0"
+        android:strokeLineCap="round"
+        android:pathData="M7.5,22 L19.5,22 C20.3,23.6 21.8,24.4 24,24.4 C26.2,24.4 27.7,23.6 28.5,22 L40.5,22" />
+
+    <!-- Front status LED dot -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,29.8 m-2.1,0 a2.1,2.1 0 1,0 4.2,0 a2.1,2.1 0 1,0 -4.2,0" />
+
+    <!-- Subtle top sheen line -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeAlpha="0.55"
+        android:strokeWidth="1.5"
+        android:strokeLineCap="round"
+        android:pathData="M14.5,14.2 L33.5,14.2" />
+</vector>

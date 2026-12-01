@@ -6,6 +6,6 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         Buds.init(this)
-        GuardService.createChannel(this)
+        FotaService.createChannel(this)
     }
 }

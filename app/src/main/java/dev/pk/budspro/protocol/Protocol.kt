@@ -1,12 +1,12 @@
 package dev.pk.budspro.protocol
 
-import java.io.ByteArrayOutputStream
 import java.util.UUID
 
 /** Galaxy Buds Pro (SM-R190) SPP protocol. Verified on firmware R190XXU0AVF1. */
 object Msg {
     val SPP_UUID: UUID = UUID.fromString("00001101-0000-1000-8000-00805F9B34FB")
 
+    const val DEBUG_GET_ALL_DATA = 0x26
     const val BUILD_INFO = 0x28
     const val TOUCH_ON_BUDS = 0x2D
     const val ACK = 0x42
@@ -14,6 +14,7 @@ object Msg {
     const val EXTENDED_STATUS = 0x61
     const val NOISE_CONTROLS_UPDATE = 0x77
     const val NOISE_CONTROLS = 0x78
+    const val SET_NOISE_CONTROLS_CYCLE = 0x79
     const val SET_DETECT_CONVERSATIONS = 0x7A
     const val SET_DETECT_CONVERSATIONS_DURATION = 0x7B
     const val NOISE_REDUCTION_LEVEL = 0x83
@@ -26,6 +27,14 @@ object Msg {
     const val OUTSIDE_DOUBLE_TAP = 0x95
     const val FIND_MY_EARBUDS_START = 0xA0
     const val FIND_MY_EARBUDS_STOP = 0xA1
+    const val SET_SEAMLESS_CONNECTION = 0xAF
+    const val FOTA_DEVICE_INFO_SW_VERSION = 0xB4
+    const val FOTA_RESULT = 0xBA
+    const val FOTA_EMERGENCY = 0xBB
+    const val FOTA_OPEN = 0xBC
+    const val FOTA_CONTROL = 0xBD
+    const val FOTA_DOWNLOAD_DATA = 0xBE
+    const val FOTA_UPDATE = 0xBF
 }
 
 class Frame(val id: Int, val payload: ByteArray)
@@ -46,20 +55,26 @@ object Codec {
         return crc
     }
 
-    /** FD | size (LE, 10 bits) | id | payload | crc16 (LE) | DD, where size = payload + 3. */
+    /**
+     * FD | size (LE, 10 bits) | id | payload | crc16 (LE) | DD, where size = payload + 3.
+     * Uses a single exact-size array allocation to minimize GC pressure during FOTA streaming.
+     */
     fun encode(id: Int, payload: ByteArray = ByteArray(0)): ByteArray {
         val size = payload.size + 3
-        val body = byteArrayOf(id.toByte()) + payload
-        val crc = crc16(body)
-        return ByteArrayOutputStream().apply {
-            write(SOM)
-            write(size and 0xFF)
-            write((size shr 8) and 0x03)
-            write(body)
-            write(crc and 0xFF)
-            write(crc shr 8)
-            write(EOM)
-        }.toByteArray()
+        val frame = ByteArray(payload.size + 7)
+        frame[0] = SOM.toByte()
+        frame[1] = (size and 0xFF).toByte()
+        frame[2] = ((size shr 8) and 0x03).toByte()
+        frame[3] = id.toByte()
+        if (payload.isNotEmpty()) {
+            payload.copyInto(frame, destinationOffset = 4)
+        }
+        val crcEnd = 4 + payload.size
+        val crc = crc16(frame, from = 3, to = crcEnd)
+        frame[crcEnd] = (crc and 0xFF).toByte()
+        frame[crcEnd + 1] = (crc shr 8).toByte()
+        frame[crcEnd + 2] = EOM.toByte()
+        return frame
     }
 
     /** Streaming parser: buffers bytes and emits complete frames with a valid CRC. */

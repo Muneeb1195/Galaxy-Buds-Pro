@@ -6,7 +6,17 @@ enum class Placement { DISCONNECTED, WEARING, IDLE, IN_CASE, UNKNOWN;
     }
 }
 
-object NoiseMode { const val OFF = 0; const val ANC = 1; const val AMBIENT = 2 }
+object NoiseMode {
+    const val OFF = 0
+    const val ANC = 1
+    const val AMBIENT = 2
+
+    fun next(current: Int?): Int = when (current) {
+        OFF -> ANC
+        ANC -> AMBIENT
+        else -> OFF
+    }
+}
 
 object TouchOption { const val VOICE_ASSISTANT = 1; const val NOISE_CONTROL = 2; const val VOLUME = 3; const val SPOTIFY = 4 }
 
@@ -23,12 +33,17 @@ data class BudsState(
     val ambientVolume: Int = 0,
     val equalizer: Int = 0,
     val gamingMode: Boolean = false,
+    val seamlessConnection: Boolean = true,
+    val noiseCycleAnc: Boolean = true,
+    val noiseCycleAmbient: Boolean = true,
+    val noiseCycleOff: Boolean = false,
     val touchOptionL: Int = TouchOption.NOISE_CONTROL,
     val touchOptionR: Int = TouchOption.NOISE_CONTROL,
     val detectConversations: Boolean = false,
     val detectConversationsDuration: Int = 1,
     val outsideDoubleTap: Boolean = false,
     val extRevision: Int? = null,
+    val swVersion: String? = null,
     val build: String? = null,
     val findingEarbuds: Boolean = false,
 ) {
@@ -49,6 +64,8 @@ data class BudsState(
     fun withExtended(p: ByteArray): BudsState {
         if (p.size < 28) return this
         val rev = p[0].u
+        val cycleFlags = p[21].u and 0x0F
+        val hasValidCycle = (cycleFlags and 0x07) != 0
         return copy(
             extRevision = rev,
             batteryL = battery(p[2]), batteryR = battery(p[3]),
@@ -60,8 +77,13 @@ data class BudsState(
             touchLocked = p[10].u == 1,
             touchOptionL = p[11].u shr 4, touchOptionR = p[11].u and 0x0F,
             noiseMode = p[12].u,
+            noiseCycleAnc = if (hasValidCycle) (cycleFlags and 0x01) != 0 else noiseCycleAnc,
+            noiseCycleOff = if (hasValidCycle) (cycleFlags and 0x02) != 0 else noiseCycleOff,
+            noiseCycleAmbient = if (hasValidCycle) (cycleFlags and 0x04) != 0 else noiseCycleAmbient,
             ambientVolume = p[23].u,
             ancLevel = p[24].u,
+            // Firmware stores seamless connection inverted (0 = enabled, 1 = disabled), matching 0xAF.
+            seamlessConnection = p[25].u == 0,
             detectConversations = p[26].u == 1,
             detectConversationsDuration = p[27].u.coerceIn(0, 2),
             outsideDoubleTap = rev >= 7 && p.size > 31 && p[31].u == 1,

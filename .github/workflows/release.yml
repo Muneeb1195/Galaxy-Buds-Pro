@@ -2,35 +2,61 @@ name: Release
 
 on:
   push:
+    branches: ["main"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       tag:
-        description: "Tag to release, e.g. v1.0 (created on the selected commit if missing)"
-        required: true
+        description: "Optional tag to release, e.g. v1.0 (defaults to v<versionName>.<run_number>)"
+        required: false
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   release:
     runs-on: ubuntu-latest
-    env:
-      TAG: ${{ github.event.inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v5
 
-      - name: Check tag matches versionName
+      - name: Resolve version and release tag
         run: |
-          version=$(sed -nE 's/^ *versionName *= *"([^"]+)".*/\1/p' app/build.gradle.kts)
-          if [ "$TAG" != "v$version" ]; then
-            echo "::error::Tag $TAG does not match versionName $version (expected v$version)"
+          base_version=$(grep -E '^ *versionName *=' app/build.gradle.kts | grep -oE '"[^"]+"' | tail -n1 | tr -d '"')
+          if [ -z "$base_version" ]; then
+            echo "::error::Could not parse base versionName from app/build.gradle.kts"
             exit 1
           fi
+
+          input_tag="${{ github.event.inputs.tag }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ -n "$input_tag" ]; then
+            if [ "$input_tag" != "v$base_version" ]; then
+              echo "::error::Tag $input_tag does not match versionName $base_version (expected v$base_version)"
+              exit 1
+            fi
+            version="$base_version"
+            version_code="${{ github.run_number }}"
+            tag="$input_tag"
+          elif [ "${{ github.ref_type }}" = "tag" ]; then
+            if [ "${{ github.ref_name }}" != "v$base_version" ]; then
+              echo "::error::Tag ${{ github.ref_name }} does not match versionName $base_version (expected v$base_version)"
+              exit 1
+            fi
+            version="$base_version"
+            version_code="${{ github.run_number }}"
+            tag="${{ github.ref_name }}"
+          else
+            version="${base_version}.${{ github.run_number }}"
+            version_code="${{ github.run_number }}"
+            tag="v${version}"
+          fi
+
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "VERSION_CODE=$version_code" >> "$GITHUB_ENV"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v5
         with:
@@ -39,49 +65,65 @@ jobs:
 
       - uses: android-actions/setup-android@v3
         with:
-          packages: "platforms;android-37.0 build-tools;37.0.0"
+          packages: "platforms;android-36 build-tools;36.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
 
-      - name: Restore signing key
+      - name: Configure release signing (secrets or debug fallback)
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
-            echo "::error::Signing secrets are missing (KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, KEY_PASSWORD)"
-            exit 1
-          fi
           mkdir -p keystore
-          echo "$KEYSTORE_BASE64" | base64 --decode > keystore/release.jks
-          {
-            echo "storeFile=release.jks"
-            echo "storePassword=$KEYSTORE_PASSWORD"
-            echo "keyAlias=$KEY_ALIAS"
-            echo "keyPassword=$KEY_PASSWORD"
-          } > keystore/keystore.properties
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            echo "Using release keystore from repository secrets"
+            echo "$KEYSTORE_BASE64" | base64 --decode > keystore/release.jks
+            {
+              echo "storeFile=release.jks"
+              echo "storePassword=$KEYSTORE_PASSWORD"
+              echo "keyAlias=$KEY_ALIAS"
+              echo "keyPassword=$KEY_PASSWORD"
+            } > keystore/keystore.properties
+            echo "SIGNING_MODE=release keystore" >> "$GITHUB_ENV"
+          else
+            echo "::notice::Release keystore secrets not configured; falling back to repository debug keystore"
+            base64 --decode debug.keystore.base64 > keystore/release.jks
+            {
+              echo "storeFile=release.jks"
+              echo "storePassword=android"
+              echo "keyAlias=androiddebugkey"
+              echo "keyPassword=android"
+            } > keystore/keystore.properties
+            echo "SIGNING_MODE=debug fallback keystore" >> "$GITHUB_ENV"
+          fi
 
-      - name: Test, lint, build
-        run: ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease
+      - name: Test, lint, and build arm64 release APK
+        run: |
+          ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease \
+            -PciVersionCode="$VERSION_CODE" \
+            -PciVersionName="$VERSION"
 
-      - name: Verify signature
+      - name: Verify signature and package arm64 APK
         run: |
           apk=app/build/outputs/apk/release/app-release.apk
-          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --print-certs "$apk"
-          cp "$apk" "BudsPro-$VERSION.apk"
-          sha256sum "BudsPro-$VERSION.apk" > "BudsPro-$VERSION.apk.sha256"
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$apk"
+          out="BudsPro-v${VERSION}-arm64.apk"
+          cp "$apk" "$out"
+          sha256sum "$out" > "${out}.sha256"
 
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ env.TAG }}
           target_commitish: ${{ github.sha }}
-          name: Buds Pro Control ${{ env.VERSION }}
+          name: Buds Pro Control v${{ env.VERSION }} (arm64)
           generate_release_notes: true
+          body: |
+            ARM64 (`arm64-v8a`) release APK for Samsung Galaxy Buds Pro (`v${{ env.VERSION }}`, signed with ${{ env.SIGNING_MODE }}).
           files: |
-            BudsPro-${{ env.VERSION }}.apk
-            BudsPro-${{ env.VERSION }}.apk.sha256
+            BudsPro-v${{ env.VERSION }}-arm64.apk
+            BudsPro-v${{ env.VERSION }}-arm64.apk.sha256
 
       - name: Remove signing key
         if: always()

@@ -1,4 +1,174 @@
 <resources>
     <string name="app_name">Buds Pro</string>
+    <string name="app_title">Galaxy Buds Pro</string>
     <string name="tile_label">Buds touch lock</string>
+    <string name="tile_noise_label">Buds noise mode</string>
+    <string name="tile_state_locked">Locked</string>
+    <string name="tile_state_active">Active</string>
+    <string name="tile_noise_off">Off</string>
+    <string name="tile_noise_anc">ANC</string>
+    <string name="tile_noise_ambient">Ambient</string>
+
+    <string name="section_permission_title">Bluetooth access needed</string>
+    <string name="section_permission_body">Allow Nearby devices access so Buds Pro can communicate with your earbuds over Bluetooth.</string>
+    <string name="action_allow_permission">Allow access</string>
+
+    <string name="status_no_permission">Permission required</string>
+    <string name="status_bt_off">Bluetooth is off</string>
+    <string name="status_no_device">No paired Buds Pro</string>
+    <string name="status_connecting">Connecting…</string>
+    <string name="status_connected">Connected</string>
+    <string name="status_reading">Syncing status…</string>
+    <string name="status_disconnected">Not connected</string>
+    <string name="action_choose_device">Choose device</string>
+    <string name="connection_troubleshoot_hint">Make sure the earbuds are connected to this phone and out of a closed case. If Galaxy Wearable runs in another profile, stop it so it releases the control channel.</string>
+
+    <string name="section_battery">Battery &amp; wear status</string>
+    <string name="battery_left">Left</string>
+    <string name="battery_right">Right</string>
+    <string name="battery_case">Case</string>
+    <string name="battery_na">—</string>
+    <string name="placement_wearing">In ear</string>
+    <string name="placement_one_wearing">1 in ear</string>
+    <string name="placement_idle">Out of ear</string>
+    <string name="placement_in_case">In case</string>
+    <string name="placement_disconnected">Offline</string>
+    <string name="placement_unknown">Standby</string>
+    <string name="cd_bud_left">Left Galaxy Bud Pro illustration</string>
+    <string name="cd_bud_right">Right Galaxy Bud Pro illustration</string>
+    <string name="cd_buds_case">Galaxy Buds Pro charging case illustration</string>
+
+    <string name="section_touchpad">Touchpad lock</string>
+    <string name="lock_touch_title">Lock touch controls</string>
+    <string name="lock_touch_subtitle">Blocks accidental taps and holds from changing playback. Earbuds always emit the hardware touch beep.</string>
+    <string name="lock_mismatch_locked">Earbuds currently report: locked</string>
+    <string name="lock_mismatch_unlocked">Earbuds currently report: unlocked</string>
+
+    <string name="section_noise">Noise control</string>
+    <string name="noise_off">Off</string>
+    <string name="noise_anc">ANC</string>
+    <string name="noise_ambient">Ambient</string>
+    <string name="anc_level_label">Active noise cancelling strength</string>
+    <string name="anc_high">High</string>
+    <string name="anc_low">Low</string>
+    <string name="ambient_level_label">Ambient sound level: %1$d of 4</string>
+    <string name="voice_detect_title">Voice detect</string>
+    <string name="voice_detect_subtitle">Switches to Ambient sound and lowers media volume whenever you speak.</string>
+    <string name="timeout_5s">5 s</string>
+    <string name="timeout_10s">10 s</string>
+    <string name="timeout_15s">15 s</string>
+    <string name="noise_cycle_label">Touch-and-hold noise cycle</string>
+    <string name="noise_cycle_hint">Choose at least two modes to cycle through when holding the touchpad.</string>
+
+    <string name="section_sound">Sound &amp; connectivity</string>
+    <string name="equalizer_label">Equalizer</string>
+    <string name="eq_normal">Normal</string>
+    <string name="eq_bass">Bass boost</string>
+    <string name="eq_soft">Soft</string>
+    <string name="eq_dynamic">Dynamic</string>
+    <string name="eq_clear">Clear</string>
+    <string name="eq_treble">Treble boost</string>
+    <string name="game_mode_title">Game mode</string>
+    <string name="game_mode_subtitle">Reduces Bluetooth audio latency for gaming and video.</string>
+    <string name="seamless_title">Seamless earbud connection</string>
+    <string name="seamless_subtitle">Allows quick switching between paired devices without manually disconnecting first.</string>
+
+    <string name="touch_locked_note">Touchpad is currently locked. These gestures apply whenever you unlock it.</string>
+    <string name="touch_hold_label">Touch and hold</string>
+    <string name="touch_opt_noise">Noise control</string>
+    <string name="touch_opt_assistant">Voice assistant</string>
+    <string name="touch_opt_volume">Volume</string>
+    <string name="touch_opt_spotify">Spotify</string>
+    <string name="touch_opt_other">Other (%1$d)</string>
+    <string name="edge_double_tap_title">Double tap earbud edge</string>
+    <string name="edge_double_tap_subtitle">Detects a double knock near the outer rim to adjust volume. May trigger when adjusting fit.</string>
+
+    <string name="section_find">Find my earbuds</string>
+    <string name="find_warning">Plays a loud high-pitched chime from the earbuds. Remove them from your ears first.</string>
+    <string name="find_ringing_badge">Ringing now</string>
+    <string name="find_start">Ring earbuds</string>
+    <string name="find_stop">Stop ringing</string>
+
+    <string name="section_touch_find">Touch gestures &amp; find</string>
+    <string name="cd_expand_section">Expand section</string>
+    <string name="cd_collapse_section">Collapse section</string>
+
+    <string name="summary_game_on">Game mode on</string>
+    <string name="summary_seamless_on">Seamless on</string>
+    <string name="summary_hold_prefix">Hold: %1$s</string>
+    <string name="summary_edge_on">Edge tap on</string>
+
+    <!-- Firmware update foreground service notification -->
+    <string name="notif_channel_fota">Firmware update service</string>
+    <string name="notif_fota_title">Updating earbuds firmware</string>
+    <string name="notif_fota_text">Keep earbuds out of a closed case until the update finishes</string>
+
+    <!-- Fast Pair sheet -->
+    <string name="action_fast_pair">Fast Pair</string>
+    <string name="action_pair_another">Pair another Buds Pro</string>
+    <string name="fast_pair_title">Samsung Fast Pair</string>
+    <string name="fast_pair_connected_title">Already connected</string>
+    <string name="fast_pair_connected_body">Your Galaxy Buds Pro are already connected to this phone. Open another pair\'s charging case if you want to add a second set.</string>
+    <string name="fast_pair_scan_another">Scan for another pair</string>
+    <string name="fast_pair_scanning_title">Listening for Galaxy Buds Pro…</string>
+    <string name="fast_pair_scanning_body">Open your charging case right next to this phone. Hold both touchpads for 3 seconds if pairing for the first time.</string>
+    <string name="fast_pair_permission_needed">Allow Nearby devices scan access to detect Galaxy Buds Pro when you open the case. Location access is not required.</string>
+    <string name="fast_pair_detected_badge">Right next to phone</string>
+    <string name="fast_pair_nearby_badge">Detected nearby</string>
+    <string name="fast_pair_action_pair">Pair &amp; connect</string>
+    <string name="fast_pair_action_connect">Connect now</string>
+    <string name="fast_pair_bonding">Pairing with Galaxy Buds Pro…</string>
+    <string name="fast_pair_paired">Paired and selected! Connecting…</string>
+    <string name="fast_pair_retry">Scan again</string>
+    <string name="fast_pair_color_black">Phantom Black</string>
+    <string name="fast_pair_color_silver">Phantom Silver</string>
+    <string name="fast_pair_color_violet">Phantom Violet</string>
+    <string name="fast_pair_color_unknown">Galaxy Buds Pro</string>
+
+    <!-- Software Update (FOTA) -->
+    <string name="section_software_update">Software update</string>
+    <string name="firmware_footer_version">Firmware %1$s</string>
+    <string name="firmware_footer_build">Build %1$s · rev %2$d</string>
+    <string name="update_badge_available">Update available</string>
+    <string name="update_version_unknown">Reading version…</string>
+    <string name="update_check_action">Check for updates</string>
+    <string name="update_checking">Checking Samsung FOTA servers…</string>
+    <string name="update_local_action">Install local .bin file</string>
+    <string name="update_available_title">New official version: %1$s</string>
+    <string name="update_available_subtitle">Verified against Samsung SM-R190 FOTA manifest. Downloaded only when you tap below.</string>
+    <string name="update_up_to_date_title">Your earbuds are up to date</string>
+    <string name="update_up_to_date_subtitle">Latest Samsung SM-R190 release is %1$s.</string>
+    <string name="update_download_action">Download &amp; prepare</string>
+    <string name="update_downloading">Downloading official firmware… %1$d%%</string>
+    <string name="update_package_verified">Verified package: %1$s (%2$d segments · %3$s)</string>
+    <string name="update_safety_title">Pre-flight safety check</string>
+    <string name="update_check_coupled">Both earbuds connected &amp; coupled</string>
+    <string name="update_check_battery">Both earbuds at 20%% or higher battery</string>
+    <string name="update_check_case">Keep case lid open and earbuds awake</string>
+    <string name="update_start_action">Install firmware</string>
+    <string name="update_confirm_title">Start firmware update?</string>
+    <string name="update_confirm_body">Do not close the charging case, disconnect Bluetooth, or force-stop this app while the firmware is transferring and installing.</string>
+    <string name="update_confirm_proceed">Start update</string>
+    <string name="update_cancel">Cancel</string>
+    <string name="update_close">Close</string>
+    <string name="update_done">Done</string>
+    <string name="update_stage_opening">Opening FOTA session…</string>
+    <string name="update_stage_streaming">Transferring firmware… %1$d%%</string>
+    <string name="update_stage_verifying">Verifying &amp; committing flash…</string>
+    <string name="update_stage_rebooting">Rebooting earbuds…</string>
+    <string name="update_transfer_meta">Segment %1$d of %2$d · %3$d KB/s</string>
+    <string name="update_success_body">Your earbuds are rebooting with the new firmware. Version details will refresh automatically once they reconnect.</string>
+    <string name="update_source_samsung">Source: Samsung FOTA</string>
+    <string name="update_source_github">Source: GitHub Firmware Archive</string>
+    <string name="update_error_network">Could not reach update servers. Check your internet connection or install a local .bin file.</string>
+    <string name="update_error_network_detail">Could not reach update servers (%1$s). Check your internet connection or install a local .bin file.</string>
+    <string name="update_error_invalid_binary">Selected file is not a valid Samsung firmware binary or failed CRC32 integrity verification.</string>
+    <string name="update_error_wrong_model">This firmware package appears to be for a different Galaxy Buds model, not Galaxy Buds Pro (SM-R190).</string>
+    <string name="update_error_battery">Both earbuds must be at 20%% battery or higher before flashing.</string>
+    <string name="update_error_coupled">Both Left and Right earbuds must be connected and coupled before flashing.</string>
+    <string name="update_error_disconnected">Bluetooth connection dropped during firmware transfer.</string>
+    <string name="update_error_session">Earbuds rejected the FOTA session (code %1$d).</string>
+    <string name="update_error_timeout">Earbuds stopped responding to FOTA packets. Keep the case open and retry.</string>
+    <string name="update_error_transfer">Firmware transfer was rejected by the earbuds (code %1$d).</string>
+    <string name="update_error_cancelled">Firmware update cancelled before flash commit.</string>
 </resources>

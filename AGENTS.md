@@ -6,24 +6,35 @@ Notes for AI agents working on this repo. Read this before changing the code or 
 
 A sideloaded Android app (not published on Google Play) that controls Samsung Galaxy Buds Pro (SM-R190). The owner
 runs it on GrapheneOS (Android 17 / API 37). Galaxy Wearable lives in a separate profile there. The whole point of the
-app is a touch lock that stays enforced. Everything else mirrors Galaxy Wearable. UI and docs are in English.
+app is a touch lock that stays enforced, with all earbud settings stored directly in earbud memory rather than running
+a persistent background service. UI and docs are in English.
 
 ## Layout
 
 ```
 app/src/main/java/dev/pk/budspro/
-  protocol/Protocol.kt    Msg IDs, frame encode, streaming Parser (CRC-checked, resyncs on garbage)
-  protocol/BudsState.kt   State model; parsers for 0x60 status and 0x61 extended status
-  BudsSession.kt          One RFCOMM socket (secure, then insecure fallback); blocking read loop
-  Buds.kt                 Singleton: holder-counted connection loop, frame handling, re-lock logic, commands
-  BluetoothReceiver.kt    Manifest receiver: ACL_CONNECTED -> one-shot lock re-send; BOOT/PACKAGE_REPLACED -> guard
-  GuardService.kt         connectedDevice foreground service ("Background guard") holding the link
-  LockTileService.kt      Quick Settings tile toggling the lock
-  Prefs.kt                SharedPreferences as StateFlows (lockTouch defaults to true, guard, device address)
-  MainActivity.kt, ui/MainScreen.kt   Compose Material 3 UI, single screen
-app/src/test/.../ProtocolTest.kt      Frame bytes captured from real earbuds; parser; real 0x61 payload
-.github/workflows/release.yml         CI: test, lint, build signed APK, publish to GitHub Releases
-tools/*.swift             macOS IOBluetooth tools used to reverse-engineer and verify the protocol
+  protocol/Protocol.kt              Msg IDs, frame encode, streaming Parser (CRC-checked, resyncs on garbage)
+  protocol/BudsState.kt             State model; parsers for 0x60 status and 0x61 extended status
+  protocol/SwVersionDecoder.kt      Decodes SM-R190 firmware version strings from 0xB4 and 0x26
+  protocol/FirmwareBinary.kt        Parses & CRC32-verifies Samsung FOTA .bin firmware packages
+  protocol/FotaTransferEngine.kt    Stateful FOTA transfer protocol machine (0xBC/0xBD/0xBE/0xBF/0xBA/0xBB)
+  protocol/SamsungBlePacketParser.kt Samsung Fast Pair BLE manufacturer-data parser
+  BudsSession.kt                    One RFCOMM socket (secure, then insecure fallback); blocking read loop
+  Buds.kt                           Singleton: holder-counted connection loop, FIFO TX writer, re-lock, FOTA, Fast Pair
+  BluetoothReceiver.kt              Manifest receiver: ACL_CONNECTED -> one-shot lock re-send
+  FotaService.kt                    Temporary connectedDevice foreground service active only during firmware flashing
+  FotaRepository.kt                 Samsung FOTA manifest check + download + GitHub firmware archive fallback
+  SamsungBleScanner.kt              Foreground-only BLE scanner for Samsung Fast Pair discovery
+  LockTileService.kt                Quick Settings tile toggling touch lock
+  NoiseTileService.kt               Quick Settings tile cycling noise modes (Off -> ANC -> Ambient)
+  Prefs.kt                          SharedPreferences as StateFlows (lockTouch, lastNoiseMode, cached versions, address)
+  MainActivity.kt, ui/*             Compose Material 3 Expressive UI, single screen + Fast Pair & FOTA bottom sheets
+app/src/test/.../
+  ProtocolTest.kt                   Frame bytes captured from real earbuds; parser; real 0x61 payload
+  FotaAndVersionTest.kt             FirmwareBinary, SwVersionDecoder, FotaTransferEngine tests
+  SamsungBlePacketParserTest.kt     Fast Pair BLE advertisement parser tests
+.github/workflows/release.yml       CI: test, lint, build signed APK, publish to GitHub Releases
+tools/*.swift                       macOS IOBluetooth tools used to reverse-engineer and verify the protocol
 ```
 
 ## Build and test
@@ -35,7 +46,7 @@ tools/*.swift             macOS IOBluetooth tools used to reverse-engineer and v
 - Build and lint: `./gradlew testDebugUnitTest assembleRelease lintRelease`. Keep lint at 0 errors.
 - AGP 9.4.1 has **built-in Kotlin**. Do not add `org.jetbrains.kotlin.android`. Only the Compose compiler plugin
   (`org.jetbrains.kotlin.plugin.compose` 2.4.20) is applied.
-- `minSdk` is 33 on purpose (APIs like `getParcelableExtra(name, Class)`); the only target is Android 17.
+- `minSdk` is 33 on purpose (APIs like `getParcelableExtra(name, Class)`).
 - Local build:
 
   ```sh
@@ -60,20 +71,19 @@ tools/*.swift             macOS IOBluetooth tools used to reverse-engineer and v
 
 ### Release pipeline
 
-`.github/workflows/release.yml` builds, tests, lints and publishes a signed APK to GitHub Releases.
+`.github/workflows/release.yml` builds, tests, lints and publishes a signed `arm64-v8a` APK to GitHub Releases.
 
-- It runs on a pushed tag `v*`, or manually (`workflow_dispatch` with a `tag` input).
-- The tag must equal `v` + `versionName` from `app/build.gradle.kts`; otherwise the job fails. To release, bump
-  `versionCode` and `versionName`, commit, then `git tag vX.Y && git push origin vX.Y`.
-- The asset is named `BudsPro-<versionName>.apk`. The README links to `releases/latest`.
-- Repository secrets it needs, recreated from the owner's local `keystore/`:
+- It runs on every push to `main` (auto-tagging `v<versionName>.<run_number>` and passing `-PciVersionName` / `-PciVersionCode` into Gradle), on a pushed tag `v*`, or manually (`workflow_dispatch` with optional `tag` input).
+- Uses Android SDK 36 (`platforms;android-36`, `build-tools;36.0.0`) matching `compileSdk = 36`.
+- Publishes `BudsPro-v<version>-arm64.apk` and `BudsPro-v<version>-arm64.apk.sha256`. The README links to `releases/latest`.
+- Repository secrets for production release signing, recreated from the owner's local `keystore/`:
   - `KEYSTORE_BASE64` (`base64 -i keystore/release.jks`);
   - `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.
-- The job refuses to publish an unsigned APK when the secrets are missing.
+- When those secrets are absent, CI falls back to `debug.keystore.base64` (still running `assembleRelease` + `apksigner verify`) so `main` releases always succeed.
 
 ### Emulator smoke test
 
-There is no Bluetooth in the emulator, so it only checks UI, permissions, the service and the tile.
+There is no Bluetooth in the emulator, so it only checks UI, permissions, and tiles.
 
 - `avdmanager` from Homebrew does not see the SDK images. The AVD `a17` was created by hand in `~/.android/avd`,
   using image `system-images;android-37.0;google_apis_ps16k;arm64-v8a`.
@@ -119,13 +129,17 @@ The earbuds must be connected to the Mac, not the phone.
   | 0x2D | ← | Touch event reached the earbuds |
   | 0x91 | ← | TOUCH_UPDATED: `[locked]` |
   | 0x77 / 0x78 | ← / → | Noise mode update / set (0 off, 1 ANC, 2 ambient) |
+  | 0x79 | → | Touch-and-hold noise cycle (`[anc, ambient, off, anc, ambient, off]`, ≥2 active) |
   | 0x83 / 0x84 | → | ANC level (0 low, 1 high) / ambient level (0–3) |
   | 0x85 / 0x86 | → | Game mode / EQ preset (0–5) |
   | 0x7A / 0x7B | → | Voice detect on/off / timeout (0 = 5 s, 1 = 10 s, 2 = 15 s) |
   | 0x92 | → | Touch-and-hold action `[left, right]`: 1 voice assistant, 2 noise control, 3 volume, 4 Spotify |
   | 0x95 | → | Double tap on the earbud edge |
   | 0xA0 / 0xA1 | → | Find my earbuds start / stop |
-  | 0x28 | → / ← | Build info |
+  | 0xAF | → | Seamless earbud connection (inverted payload: `0` enabled, `1` disabled) |
+  | 0x26 / 0x28 | → / ← | Debug get all data (decoded SW version) / Build info |
+  | 0xB4 | → / ← | FOTA device info SW version |
+  | 0xBA–0xBF | ↔ | FOTA flash protocol (`RESULT`, `EMERGENCY`, `OPEN`, `CONTROL`, `DOWNLOAD_DATA`, `UPDATE`) |
 - **Lock: `0x90` with exactly one byte** (`01` locked / `00` unlocked). This matches the official plugin.
   GalaxyBudsClient's 5- and 7-byte "advanced touch lock" formats do **not** work on this firmware; this was disproved
   with AVRCP logs. Don't reintroduce them.
@@ -149,14 +163,12 @@ The earbuds must be connected to the Mac, not the phone.
   | 12 | noise mode |
   | 23 | ambient level |
   | 24 | ANC level |
-  | 25 | auto switch |
   | 26 | voice detect |
   | 27 | voice detect timeout |
+  | 29–30 | touch-and-hold noise cycle bits |
   | 31 | edge double tap (rev ≥ 7) |
 
-- `0x28` returns `[side, 0, ASCII build string]`, e.g. `2022.06.29/03.33.50/SWHD7408`. The `R190XXU0AVF1` style
-  version would need the version-decoding logic from GalaxyBudsClient's `DebugGetAllData`/`0x26`, which is not
-  implemented.
+- `0x28` returns `[side, 0, ASCII build string]`, e.g. `2022.06.29/03.33.50/SWHD7408`.
 - Reference sources used earlier:
   - [GalaxyBudsClient](https://github.com/timschneeb/GalaxyBudsClient) (`Message/Decoder/ExtendedStatusUpdateDecoder.cs`, enums, encoders).
   - A jadx decompile of the official Galaxy Buds Pro Manager 6.0.26031351 (`com.samsung.accessory.atticmgr`, obtained
@@ -164,25 +176,26 @@ The earbuds must be connected to the Mac, not the phone.
 
 ## Design decisions and Android constraints
 
-- `Buds` keeps the link open only while there is a holder: `ui` (screen started), `guard` (service) or `oneshot`
-  (receiver or tile). It releases on `onStop` so the socket does not linger.
+- Config-only architecture: `Buds` keeps the RFCOMM link open only while there is an active holder: `ui` (screen
+  started), `oneshot` (ACL receiver, Quick Settings tile, or one-shot lock toggle), or `fota` (active firmware flash).
+  It releases on `onStop` so no persistent background service runs.
 - Re-lock triggers, all gated on `prefs.lockTouch`:
   - on connect, and again 2.5 s later;
-  - on a 0x60 placement or coupled change, immediately and 2 s later;
+  - on a 0x60 placement or coupled change involving `IN_CASE`, immediately and 2 s later (while a session is open);
   - on 0x61 reporting unlocked;
   - on 0x91 TOUCH_UPDATED reporting unlocked;
   - on any 0x2D touch event (debounced 700 ms).
   Re-sending `0x90 01` is harmless.
 - The app's switch is the source of truth. Unlocking from Galaxy Wearable gets overridden while the lock is enabled.
-- `ACTION_ACL_CONNECTED` is exempt from implicit-broadcast limits, so the manifest receiver works when the app is
-  dead. It uses `goAsync()` with a ~25 s budget: RFCOMM may not be ready right after ACL, so it retries every 3 s.
-- Starting a foreground service from the background is generally blocked, so starting the guard from ACL
-  intentionally fails silently. It is allowed from `BOOT_COMPLETED` and `MY_PACKAGE_REPLACED`; that path was verified
-  on the emulator.
-- `GuardService.onStartCommand` must call `startForeground` before any `stopSelf`, otherwise the app crashes with
-  `ForegroundServiceDidNotStartInTimeException`.
-- In guard-only mode, with no A2DP/HEADSET link, the loop waits for a wake-up instead of paging the earbuds, to save
-  battery.
+- `ACTION_ACL_CONNECTED` is exempt from implicit-broadcast limits, so `BluetoothReceiver` works when the app is dead.
+  It uses `goAsync()` with a ~25 s budget via `Buds.syncLockOnce()`, which resets backoff via `Buds.wake(resetFailures = true)`
+  and retries `0x90` up to 3 times waiting for the `0x42` ACK.
+- `FotaService` is started only after `_fotaState` transitions to `FotaState.Transferring`. `FotaService.onStartCommand`
+  must call `ServiceCompat.startForeground` before any `stopSelf`, otherwise Android throws
+  `ForegroundServiceDidNotStartInTimeException`. `POST_NOTIFICATIONS` is intentionally not requested or declared; on
+  Android 13+ the `connectedDevice` foreground lease protects the flash silently while `FirmwareTransferPopupDialog`
+  displays live transfer progress inside the app. `FotaService` stops itself as soon as `Buds.fotaState` leaves
+  `Transferring`.
 - If Galaxy Wearable runs in any profile it may own the RFCOMM channel, and connections fail. The UI shows a hint
   after 2 failures.
 
@@ -190,14 +203,10 @@ The earbuds must be connected to the Mac, not the phone.
 
 - End-to-end on the owner's phone with the real earbuds (only Mac + emulator so far).
 - Whether 0x2D is emitted while the lock is enforced.
-- Whether both earbuds in an *open* case (no ACL drop) also trigger the bug. The guard covers it via placement
-  changes.
+- Whether both earbuds in an *open* case (no ACL drop) while the app is closed trigger the bug (open-case placement changes
+  while the app UI is open are still covered).
 - Not implemented:
-  - 0xAF seamless connection (payload is inverted: send `!enabled`);
-  - 0x79 touch-and-hold noise cycle;
-  - voice wake-up;
-  - firmware update;
-  - `R190XXU0AVF1`-style version string.
+  - voice wake-up.
 
 ## Conventions
 

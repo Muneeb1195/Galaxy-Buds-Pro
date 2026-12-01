@@ -15,21 +15,15 @@ import kotlinx.coroutines.launch
  */
 class BluetoothReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != BluetoothDevice.ACTION_ACL_CONNECTED) return
         Buds.init(context)
-        when (intent.action) {
-            BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                if (!Buds.isTarget(device)) return
-                Buds.wake()
-                if (Buds.prefs.guard.value) GuardService.start(context)
-                if (!Buds.prefs.lockTouch.value) return
-                val pending = goAsync()
-                scope.launch {
-                    try { Buds.syncLockOnce() } finally { pending.finish() }
-                }
-            }
-            Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED ->
-                if (Buds.prefs.guard.value) GuardService.start(context)
+        val device = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
+        if (!Buds.isTarget(device)) return
+        Buds.wake(resetFailures = true)
+        if (!Buds.prefs.lockTouch.value) return
+        val pending = goAsync()
+        scope.launch {
+            try { Buds.syncLockOnce() } finally { pending.finish() }
         }
     }
 

@@ -11,6 +11,7 @@ class LockTileService : TileService() {
     }
 
     override fun onClick() {
+        Buds.init(this)
         Buds.setLockTouch(!Buds.prefs.lockTouch.value)
         render()
     }
@@ -19,7 +20,7 @@ class LockTileService : TileService() {
         val tile = qsTile ?: return
         val locked = Buds.prefs.lockTouch.value
         tile.state = if (locked) Tile.STATE_ACTIVE else Tile.STATE_INACTIVE
-        tile.subtitle = if (locked) "Locked" else "Active"
+        tile.subtitle = getString(if (locked) R.string.tile_state_locked else R.string.tile_state_active)
         tile.updateTile()
     }
 }

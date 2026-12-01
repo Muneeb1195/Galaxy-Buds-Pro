@@ -13,6 +13,21 @@ class ProtocolTest {
         assertArrayEquals(hex("fd 04 00 85 00 6d e4 dd"), Codec.encode(Msg.GAMING_MODE, byteArrayOf(0)))
     }
 
+    @Test fun seamlessAndNoiseCycleFramesRoundTripThroughParser() {
+        val seamlessOn = Codec.encode(Msg.SET_SEAMLESS_CONNECTION, byteArrayOf(0))
+        val seamlessOff = Codec.encode(Msg.SET_SEAMLESS_CONNECTION, byteArrayOf(1))
+        val noiseCycle = Codec.encode(Msg.SET_NOISE_CONTROLS_CYCLE, byteArrayOf(1, 1, 1, 1, 1, 1))
+
+        val frames = Codec.Parser().feed(seamlessOn + seamlessOff + noiseCycle)
+        assertEquals(3, frames.size)
+        assertEquals(Msg.SET_SEAMLESS_CONNECTION, frames[0].id)
+        assertArrayEquals(byteArrayOf(0), frames[0].payload)
+        assertEquals(Msg.SET_SEAMLESS_CONNECTION, frames[1].id)
+        assertArrayEquals(byteArrayOf(1), frames[1].payload)
+        assertEquals(Msg.SET_NOISE_CONTROLS_CYCLE, frames[2].id)
+        assertArrayEquals(byteArrayOf(1, 1, 1, 1, 1, 1), frames[2].payload)
+    }
+
     @Test fun parserHandlesSplitFramesGarbageAndSequenceBits() {
         val ack = Codec.encode(Msg.ACK, byteArrayOf(0x90.toByte(), 1))
         ack[2] = (ack[2].toInt() or 0xC0).toByte() // upper header bits are a sequence counter, not length
@@ -42,7 +57,17 @@ class ProtocolTest {
         assertEquals(TouchOption.NOISE_CONTROL, s.touchOptionL)
         assertEquals(1, s.equalizer)
         assertEquals(1, s.ambientVolume)
+        assertEquals(true, s.seamlessConnection)
+        assertEquals(true, s.noiseCycleAnc)
+        assertEquals(true, s.noiseCycleAmbient)
+        assertEquals(false, s.noiseCycleOff)
         assertEquals(1, s.detectConversationsDuration)
         assertEquals(false, s.outsideDoubleTap)
+    }
+
+    @Test fun noiseModeCyclesOffAncAmbient() {
+        assertEquals(NoiseMode.ANC, NoiseMode.next(NoiseMode.OFF))
+        assertEquals(NoiseMode.AMBIENT, NoiseMode.next(NoiseMode.ANC))
+        assertEquals(NoiseMode.OFF, NoiseMode.next(NoiseMode.AMBIENT))
     }
 }

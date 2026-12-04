@@ -1,5 +1,6 @@
 package dev.pk.budspro.protocol
 
+import dev.pk.budspro.FirmwareUpdateStatus
 import dev.pk.budspro.FotaRepository
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -72,8 +73,56 @@ class FotaAndVersionTest {
     @Test
     fun comparesFirmwareVersionsAccurately() {
         assertTrue(SwVersionDecoder.isNewer("R190XXU0AVF1", "R190XXU0AXB1"))
+        assertTrue(SwVersionDecoder.isNewer("R190XXU0AVF1", "R190XXU1AUK1"))
         assertFalse(SwVersionDecoder.isNewer("R190XXU0AXB1", "R190XXU0AVF1"))
         assertFalse(SwVersionDecoder.isNewer("R190XXU0AXB1", "R190XXU0AXB1"))
+
+        assertEquals(
+            "R190XXU0AXB1",
+            SwVersionDecoder.normalizeVersion(" r190xxu0axb1/R190XXU0AXB1/R190XXU0AXB1 "),
+        )
+        assertNull(SwVersionDecoder.normalizeVersion("R510XXU0AXA1"))
+
+        assertEquals(
+            FirmwareVersionRelation.NEWER,
+            SwVersionDecoder.compareRelation("R190XXU0AVF1", "R190XXU0AXB1"),
+        )
+        assertEquals(
+            FirmwareVersionRelation.SAME,
+            SwVersionDecoder.compareRelation("r190xxu0axb1", "R190XXU0AXB1"),
+        )
+        assertEquals(
+            FirmwareVersionRelation.OLDER,
+            SwVersionDecoder.compareRelation("R190XXU0AXB1", "R190XXU0AVF1"),
+        )
+        assertEquals(
+            FirmwareVersionRelation.UNKNOWN,
+            SwVersionDecoder.compareRelation(null, "R190XXU0AXB1"),
+        )
+    }
+
+    @Test
+    fun evaluatesTriStateUpdateStatusWithoutFalsePositives() {
+        assertEquals(
+            "R190XXU0AVF1" to FirmwareUpdateStatus.UPDATE_AVAILABLE,
+            FotaRepository.evaluateUpdateStatus("R190XXU0AVF1", "R190XXU0AXB1"),
+        )
+        assertEquals(
+            "R190XXU0AXB1" to FirmwareUpdateStatus.UP_TO_DATE,
+            FotaRepository.evaluateUpdateStatus("R190XXU0AXB1", "R190XXU0AXB1"),
+        )
+        assertEquals(
+            "R190XXU0AXB2" to FirmwareUpdateStatus.UP_TO_DATE,
+            FotaRepository.evaluateUpdateStatus("R190XXU0AXB2", "R190XXU0AXB1"),
+        )
+        assertEquals(
+            null to FirmwareUpdateStatus.CURRENT_VERSION_UNKNOWN,
+            FotaRepository.evaluateUpdateStatus(null, "R190XXU0AXB1"),
+        )
+        assertEquals(
+            null to FirmwareUpdateStatus.CURRENT_VERSION_UNKNOWN,
+            FotaRepository.evaluateUpdateStatus("   ", "R190XXU0AXB1"),
+        )
     }
 
     @Test

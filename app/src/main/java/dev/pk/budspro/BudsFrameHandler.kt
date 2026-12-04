@@ -28,8 +28,16 @@ internal class BudsFrameHandler(
     private val sendCommand: (Int, Long?) -> Unit,
     private val relock: (Boolean, Long?) -> Unit,
     private val onNoiseModeUpdated: () -> Unit,
+    private val onSwVersionUpdated: (String) -> Unit,
 ) {
+    @Volatile var hasLiveSwVersion: Boolean = false
+        private set
+
+    @Volatile private var hasLiveBuild: Boolean = false
+
     fun onConnected(deviceAddress: String, curSessionScope: CoroutineScope, gen: Long) {
+        hasLiveSwVersion = false
+        hasLiveBuild = false
         if (prefs.lockTouch.value && !fota.isActive) {
             relock(true, gen)
             curSessionScope.launch {
@@ -42,11 +50,19 @@ internal class BudsFrameHandler(
         if (cachedBuild != null || cachedSw != null) {
             state.update { it.copy(build = cachedBuild ?: it.build, swVersion = cachedSw ?: it.swVersion) }
         }
-        if (cachedBuild == null) sendCommand(Msg.BUILD_INFO, gen)
-        if (cachedSw == null) {
-            sendCommand(Msg.FOTA_DEVICE_INFO_SW_VERSION, gen)
-            sendCommand(Msg.DEBUG_GET_ALL_DATA, gen)
-        }
+        // Always refresh from live frames so firmware updates done elsewhere overwrite cached metadata.
+        sendCommand(Msg.BUILD_INFO, gen)
+        requestLiveSwVersion(gen)
+    }
+
+    fun onDisconnected() {
+        hasLiveSwVersion = false
+        hasLiveBuild = false
+    }
+
+    fun requestLiveSwVersion(gen: Long) {
+        sendCommand(Msg.FOTA_DEVICE_INFO_SW_VERSION, gen)
+        sendCommand(Msg.DEBUG_GET_ALL_DATA, gen)
     }
 
     fun handle(f: Frame, expectedSession: BudsSession, curSessionScope: CoroutineScope, gen: Long) {
@@ -57,15 +73,19 @@ internal class BudsFrameHandler(
                 fota.onIncomingFrame(f)
             Msg.FOTA_DEVICE_INFO_SW_VERSION -> {
                 SwVersionDecoder.decodeFromFotaInfo(p)?.let { sw ->
+                    hasLiveSwVersion = true
                     state.update { it.copy(swVersion = sw) }
                     prefs.setCachedSwVersion(currentAddress(), sw)
+                    onSwVersionUpdated(sw)
                 }
             }
             Msg.DEBUG_GET_ALL_DATA -> {
-                if (state.value.swVersion == null) {
+                if (!hasLiveSwVersion) {
                     SwVersionDecoder.decodeFromDebugAllData(p)?.let { sw ->
+                        hasLiveSwVersion = true
                         state.update { it.copy(swVersion = sw) }
                         prefs.setCachedSwVersion(currentAddress(), sw)
+                        onSwVersionUpdated(sw)
                     }
                 }
             }
@@ -115,7 +135,8 @@ internal class BudsFrameHandler(
                 state.update { it.copy(touchLocked = locked) }
                 lockAcks.tryEmit(locked)
             }
-            Msg.BUILD_INFO -> if (p.size > 2 && state.value.build == null) {
+            Msg.BUILD_INFO -> if (p.size > 2 && !hasLiveBuild) {
+                hasLiveBuild = true
                 val text = String(p, 2, p.size - 2, Charsets.US_ASCII).trim { it <= ' ' }
                 state.update { it.copy(build = text) }
                 prefs.setCachedBuild(currentAddress(), text)

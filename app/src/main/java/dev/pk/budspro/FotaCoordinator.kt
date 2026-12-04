@@ -9,6 +9,7 @@ import dev.pk.budspro.protocol.FotaAction
 import dev.pk.budspro.protocol.FotaError
 import dev.pk.budspro.protocol.FotaTransferEngine
 import dev.pk.budspro.protocol.Frame
+import dev.pk.budspro.protocol.SwVersionDecoder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -25,6 +26,7 @@ import java.util.concurrent.atomic.AtomicLong
 internal class FotaCoordinator(
     private val scope: CoroutineScope,
     private val currentState: () -> BudsState,
+    private val awaitLiveSwVersion: suspend () -> String?,
     private val isSessionOpen: () -> Boolean,
     private val currentSessionGen: () -> Long,
     private val sendFrame: (id: Int, payload: ByteArray, expectedGen: Long) -> Unit,
@@ -52,7 +54,9 @@ internal class FotaCoordinator(
         val gen = opGen.incrementAndGet()
         _state.value = FotaState.Checking
         job = scope.launch {
-            val outcome = FotaRepository.checkLatestOfficial(currentState().swVersion)
+            val currentVersion = awaitLiveSwVersion()
+            if (!isActive || opGen.get() != gen || engine.isActive) return@launch
+            val outcome = FotaRepository.checkLatestOfficial(currentVersion)
             if (!isActive || opGen.get() != gen || engine.isActive) return@launch
             _state.value = when (outcome) {
                 is FotaCheckOutcome.Found -> FotaState.Idle(checkResult = outcome.result)
@@ -64,6 +68,7 @@ internal class FotaCoordinator(
     fun downloadLatest() {
         if (engine.isActive) return
         val check = (_state.value as? FotaState.Idle)?.checkResult ?: return
+        if (check.status != FirmwareUpdateStatus.UPDATE_AVAILABLE) return
         job?.cancel()
         val gen = opGen.incrementAndGet()
         _state.value = FotaState.Downloading(0f, 0L, -1L)
@@ -166,10 +171,16 @@ internal class FotaCoordinator(
     }
 
     private fun mapParsedResult(parsed: FirmwareParseResult, fallbackLabel: String): FotaState = when (parsed) {
-        is FirmwareParseResult.Valid -> FotaState.ReadyToFlash(
-            binary = parsed.binary,
-            sourceLabel = parsed.binary.detectedVersion ?: fallbackLabel,
-        )
+        is FirmwareParseResult.Valid -> {
+            val installed = SwVersionDecoder.normalizeVersion(currentState().swVersion)
+            val relation = SwVersionDecoder.compareRelation(installed, parsed.binary.detectedVersion)
+            FotaState.ReadyToFlash(
+                binary = parsed.binary,
+                sourceLabel = parsed.binary.detectedVersion ?: fallbackLabel,
+                versionRelation = relation,
+                installedVersion = installed,
+            )
+        }
         FirmwareParseResult.WrongModel -> FotaState.Failed(FotaError.WrongModel)
         FirmwareParseResult.InvalidFormat, FirmwareParseResult.ChecksumMismatch ->
             FotaState.Failed(FotaError.InvalidBinary)

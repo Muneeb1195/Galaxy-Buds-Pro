@@ -71,6 +71,7 @@ object Buds {
     private val fota = FotaCoordinator(
         scope = scope,
         currentState = { _state.value },
+        awaitLiveSwVersion = ::awaitLiveSwVersion,
         isSessionOpen = { session != null },
         currentSessionGen = { sessionGen.get() },
         sendFrame = { id, payload, expectedGen -> enqueueSend(id, payload, expectedGen) },
@@ -109,6 +110,7 @@ object Buds {
     private var loopRunning = false
     private val wakeup = Channel<Unit>(Channel.CONFLATED)
     private val lockAcks = MutableSharedFlow<Boolean>(extraBufferCapacity = 8)
+    private val swVersionUpdates = MutableSharedFlow<String>(extraBufferCapacity = 4)
     @Volatile private var lastRelock = 0L
     private val oneshotLock = Any()
     private var oneshotLockJob: Job? = null
@@ -126,6 +128,7 @@ object Buds {
             sendCommand = { id, gen -> send(id, expectedGen = gen) },
             relock = { force, gen -> relock(force = force, expectedGen = gen) },
             onNoiseModeUpdated = { requestTileRefresh(NoiseTileService::class.java) },
+            onSwVersionUpdated = { swVersionUpdates.tryEmit(it) },
         )
     }
 
@@ -275,6 +278,7 @@ object Buds {
                     connectedAddress = null
                 }
                 fota.onDisconnected()
+                frameHandler.onDisconnected()
                 _state.update { it.copy(findingEarbuds = false) }
                 _link.value = Link.DISCONNECTED
             }
@@ -328,6 +332,14 @@ object Buds {
     }
 
     // ---- Software Update (FOTA) ----
+
+    private suspend fun awaitLiveSwVersion(): String? {
+        if (frameHandler.hasLiveSwVersion) return _state.value.swVersion
+        if (session == null) return _state.value.swVersion
+        frameHandler.requestLiveSwVersion(sessionGen.get())
+        withTimeoutOrNull(2_000) { swVersionUpdates.first() }
+        return _state.value.swVersion
+    }
 
     fun checkFirmwareUpdate() = fota.checkUpdate()
     fun downloadLatestFirmware() = fota.downloadLatest()

@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.OpenableColumns
 import dev.pk.budspro.protocol.FirmwareBinary
 import dev.pk.budspro.protocol.FirmwareParseResult
+import dev.pk.budspro.protocol.FirmwareVersionRelation
 import dev.pk.budspro.protocol.SwVersionDecoder
 import java.io.ByteArrayOutputStream
 import java.io.IOException
@@ -18,13 +19,18 @@ import javax.net.ssl.SSLException
 
 enum class FotaSource { SAMSUNG_FOTA, GITHUB_ARCHIVE }
 
+enum class FirmwareUpdateStatus { UPDATE_AVAILABLE, UP_TO_DATE, CURRENT_VERSION_UNKNOWN }
+
 data class UpdateCheckResult(
     val latestVersion: String,
-    val isUpdateAvailable: Boolean,
+    val installedVersion: String? = null,
+    val status: FirmwareUpdateStatus,
     val downloadUrl: String,
     val fallbackDownloadUrl: String? = null,
     val source: FotaSource = FotaSource.SAMSUNG_FOTA,
-)
+) {
+    val isUpdateAvailable: Boolean get() = status == FirmwareUpdateStatus.UPDATE_AVAILABLE
+}
 
 sealed interface FotaCheckOutcome {
     data class Found(val result: UpdateCheckResult) : FotaCheckOutcome
@@ -110,6 +116,7 @@ object FotaRepository {
             val matched = archiveEntries.firstOrNull { it.version.equals(samsungVersion, ignoreCase = true) }
                 ?: archiveEntries.maxWithOrNull { a, b -> SwVersionDecoder.compareAscending(a.version, b.version) }
             val resolvedVersion = samsungVersion
+            val (installed, status) = evaluateUpdateStatus(currentVersion, resolvedVersion)
             val primaryUrl = matched?.let(::rawDownloadUrl)
                 ?: "https://raw.githubusercontent.com/$ARCHIVE_REPO/master/$MODEL/$resolvedVersion.bin"
             val fallbackUrl = matched?.let(::blobApiDownloadUrl)
@@ -117,7 +124,8 @@ object FotaRepository {
             return FotaCheckOutcome.Found(
                 UpdateCheckResult(
                     latestVersion = resolvedVersion,
-                    isUpdateAvailable = currentVersion == null || SwVersionDecoder.isNewer(currentVersion, resolvedVersion),
+                    installedVersion = installed,
+                    status = status,
                     downloadUrl = primaryUrl,
                     fallbackDownloadUrl = fallbackUrl,
                     source = FotaSource.SAMSUNG_FOTA,
@@ -127,11 +135,12 @@ object FotaRepository {
 
         val latestArchive = archiveEntries.maxWithOrNull { a, b -> SwVersionDecoder.compareAscending(a.version, b.version) }
         if (latestArchive != null) {
+            val (installed, status) = evaluateUpdateStatus(currentVersion, latestArchive.version)
             return FotaCheckOutcome.Found(
                 UpdateCheckResult(
                     latestVersion = latestArchive.version,
-                    isUpdateAvailable = currentVersion == null ||
-                        SwVersionDecoder.isNewer(currentVersion, latestArchive.version),
+                    installedVersion = installed,
+                    status = status,
                     downloadUrl = rawDownloadUrl(latestArchive),
                     fallbackDownloadUrl = blobApiDownloadUrl(latestArchive),
                     source = FotaSource.GITHUB_ARCHIVE,
@@ -183,14 +192,28 @@ object FotaRepository {
         return displayName to FirmwareBinary.parseAndValidate(bytes, filenameHint = displayName)
     }
 
+    /** Evaluates update availability without treating an unreadable earbud version as an update. */
+    internal fun evaluateUpdateStatus(
+        currentVersion: String?,
+        latestVersion: String,
+    ): Pair<String?, FirmwareUpdateStatus> {
+        val normalizedCurrent = SwVersionDecoder.normalizeVersion(currentVersion)
+            ?: return null to FirmwareUpdateStatus.CURRENT_VERSION_UNKNOWN
+        val status = when (SwVersionDecoder.compareRelation(normalizedCurrent, latestVersion)) {
+            FirmwareVersionRelation.NEWER -> FirmwareUpdateStatus.UPDATE_AVAILABLE
+            FirmwareVersionRelation.SAME, FirmwareVersionRelation.OLDER -> FirmwareUpdateStatus.UP_TO_DATE
+            FirmwareVersionRelation.UNKNOWN -> FirmwareUpdateStatus.CURRENT_VERSION_UNKNOWN
+        }
+        return normalizedCurrent to status
+    }
+
     /**
      * Pure parser for Samsung FOTA `version.xml`, normalizing slash-delimited triplets
      * like `R190XXU0AVF1/R190XXU0AVF1/R190XXU0AVF1` down to `R190XXU0AVF1`.
      */
     internal fun parseSamsungVersionXml(xmlText: String): String? {
         val raw = LATEST_TAG_REGEX.find(xmlText)?.groupValues?.getOrNull(1)?.trim() ?: return null
-        val primary = raw.substringBefore('/').trim().uppercase()
-        return primary.takeIf { R190_VERSION_REGEX.matches(it) }
+        return SwVersionDecoder.normalizeVersion(raw)
     }
 
     /**

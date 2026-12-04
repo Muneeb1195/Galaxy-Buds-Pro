@@ -137,7 +137,11 @@
     <string name="update_available_title">New official version: %1$s</string>
     <string name="update_available_subtitle">Verified against Samsung SM-R190 FOTA manifest. Downloaded only when you tap below.</string>
     <string name="update_up_to_date_title">Your earbuds are up to date</string>
-    <string name="update_up_to_date_subtitle">Latest Samsung SM-R190 release is %1$s.</string>
+    <string name="update_up_to_date_subtitle">Installed: %1$s · Latest official: %2$s.</string>
+    <string name="update_version_unknown_title">Earbud firmware version unknown</string>
+    <string name="update_version_unknown_subtitle">Could not read current version from earbuds. Latest official release is %1$s.</string>
+    <string name="update_local_same_warning">This package matches your currently installed firmware (%1$s). Proceeding will reinstall it.</string>
+    <string name="update_local_older_warning">This package is older than your current firmware (%1$s). Proceeding will downgrade your earbuds.</string>
     <string name="update_download_action">Download &amp; prepare</string>
     <string name="update_downloading">Downloading official firmware… %1$d%%</string>
     <string name="update_package_verified">Verified package: %1$s (%2$d segments · %3$s)</string>

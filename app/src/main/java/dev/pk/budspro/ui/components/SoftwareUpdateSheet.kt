@@ -47,10 +47,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import dev.pk.budspro.Buds
+import dev.pk.budspro.FirmwareUpdateStatus
 import dev.pk.budspro.FotaSource
 import dev.pk.budspro.FotaState
 import dev.pk.budspro.R
 import dev.pk.budspro.protocol.BudsState
+import dev.pk.budspro.protocol.FirmwareVersionRelation
 import dev.pk.budspro.ui.icons.BudsIcons
 
 /**
@@ -244,36 +246,61 @@ private fun IdleUpdateContent(
     }
 
     current.checkResult?.let { result ->
+        val (containerColor, contentColor, titleColor) = when (result.status) {
+            FirmwareUpdateStatus.UPDATE_AVAILABLE -> Triple(
+                cs.primaryContainer,
+                cs.onPrimaryContainer,
+                cs.onPrimaryContainer,
+            )
+            FirmwareUpdateStatus.UP_TO_DATE -> Triple(
+                cs.secondaryContainer,
+                cs.onSecondaryContainer,
+                cs.onSecondaryContainer,
+            )
+            FirmwareUpdateStatus.CURRENT_VERSION_UNKNOWN -> Triple(
+                cs.surfaceContainerHighest,
+                cs.onSurfaceVariant,
+                cs.onSurface,
+            )
+        }
         Surface(
             shape = RoundedCornerShape(22.dp),
-            color = if (result.isUpdateAvailable) cs.primaryContainer else cs.secondaryContainer,
-            modifier = Modifier.fillMaxWidth(),
+            color = containerColor,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("fota_check_result_card"),
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = if (result.isUpdateAvailable) {
-                        stringResource(R.string.update_available_title, result.latestVersion)
-                    } else {
-                        stringResource(R.string.update_up_to_date_title)
+                    text = when (result.status) {
+                        FirmwareUpdateStatus.UPDATE_AVAILABLE ->
+                            stringResource(R.string.update_available_title, result.latestVersion)
+                        FirmwareUpdateStatus.UP_TO_DATE ->
+                            stringResource(R.string.update_up_to_date_title)
+                        FirmwareUpdateStatus.CURRENT_VERSION_UNKNOWN ->
+                            stringResource(R.string.update_version_unknown_title)
                     },
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (result.isUpdateAvailable) cs.onPrimaryContainer else cs.onSecondaryContainer,
+                    color = titleColor,
                 )
                 Text(
-                    text = if (result.isUpdateAvailable) {
-                        stringResource(R.string.update_available_subtitle)
-                    } else {
-                        stringResource(R.string.update_up_to_date_subtitle, result.latestVersion)
+                    text = when (result.status) {
+                        FirmwareUpdateStatus.UPDATE_AVAILABLE ->
+                            stringResource(R.string.update_available_subtitle)
+                        FirmwareUpdateStatus.UP_TO_DATE ->
+                            stringResource(
+                                R.string.update_up_to_date_subtitle,
+                                result.installedVersion.orEmpty(),
+                                result.latestVersion,
+                            )
+                        FirmwareUpdateStatus.CURRENT_VERSION_UNKNOWN ->
+                            stringResource(R.string.update_version_unknown_subtitle, result.latestVersion)
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (result.isUpdateAvailable) {
-                        cs.onPrimaryContainer.copy(alpha = 0.85f)
-                    } else {
-                        cs.onSecondaryContainer.copy(alpha = 0.85f)
-                    },
+                    color = contentColor.copy(alpha = 0.88f),
                 )
                 Text(
                     text = stringResource(
@@ -283,13 +310,9 @@ private fun IdleUpdateContent(
                         },
                     ),
                     style = MaterialTheme.typography.labelSmall,
-                    color = if (result.isUpdateAvailable) {
-                        cs.onPrimaryContainer.copy(alpha = 0.72f)
-                    } else {
-                        cs.onSecondaryContainer.copy(alpha = 0.72f)
-                    },
+                    color = contentColor.copy(alpha = 0.72f),
                 )
-                if (result.isUpdateAvailable) {
+                if (result.status == FirmwareUpdateStatus.UPDATE_AVAILABLE) {
                     Button(
                         onClick = onDownload,
                         modifier = Modifier
@@ -344,6 +367,25 @@ private fun ReadyToFlashContent(
     val coupledOk = connected && state.coupled && state.batteryL != null && state.batteryR != null
     val batteryOk = (state.batteryL ?: 0) >= Buds.FOTA_MIN_BATTERY && (state.batteryR ?: 0) >= Buds.FOTA_MIN_BATTERY
     val canStart = coupledOk && batteryOk
+
+    if (ready.versionRelation == FirmwareVersionRelation.SAME ||
+        ready.versionRelation == FirmwareVersionRelation.OLDER
+    ) {
+        ExpressiveHintBanner(
+            text = stringResource(
+                if (ready.versionRelation == FirmwareVersionRelation.SAME) {
+                    R.string.update_local_same_warning
+                } else {
+                    R.string.update_local_older_warning
+                },
+                ready.installedVersion.orEmpty(),
+            ),
+            icon = BudsIcons.WarningAmber,
+            containerColor = cs.errorContainer,
+            contentColor = cs.onErrorContainer,
+            modifier = Modifier.testTag("fota_local_version_warning"),
+        )
+    }
 
     ExpressiveHintBanner(
         text = stringResource(

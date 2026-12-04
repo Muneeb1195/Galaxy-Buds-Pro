@@ -1,6 +1,7 @@
 package dev.pk.budspro
 
 import dev.pk.budspro.protocol.FirmwareBinary
+import dev.pk.budspro.protocol.FirmwareVersionRelation
 import dev.pk.budspro.protocol.FotaError
 import dev.pk.budspro.protocol.FotaStage
 import dev.pk.budspro.protocol.NearbyBudsPro
@@ -24,6 +25,8 @@ sealed interface FotaState {
     data class ReadyToFlash(
         val binary: FirmwareBinary,
         val sourceLabel: String,
+        val versionRelation: FirmwareVersionRelation = FirmwareVersionRelation.UNKNOWN,
+        val installedVersion: String? = null,
     ) : FotaState
 
     data class Transferring(

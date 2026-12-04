@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonGroupDefaults
 import androidx.compose.material3.Card
@@ -54,7 +55,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.pk.budspro.R
 import dev.pk.budspro.ui.icons.BudsIcons
@@ -106,18 +109,9 @@ fun ExpressiveSectionCard(
                         .clip(RoundedCornerShape(14.dp))
                         .background(resolvedBadge),
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = resolvedIconTint,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(icon, contentDescription = null, tint = resolvedIconTint, modifier = Modifier.size(20.dp))
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = titleColor,
-                )
+                Text(title, style = MaterialTheme.typography.titleMedium, color = titleColor)
             }
             content()
         }
@@ -179,17 +173,9 @@ fun ExpressiveCollapsibleCard(
                         .clip(RoundedCornerShape(14.dp))
                         .background(resolvedBadge),
                 ) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = resolvedIconTint,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Icon(icon, contentDescription = null, tint = resolvedIconTint, modifier = Modifier.size(20.dp))
                 }
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = title,
                         style = MaterialTheme.typography.titleMedium,
@@ -211,9 +197,7 @@ fun ExpressiveCollapsibleCard(
                         if (expanded) R.string.cd_collapse_section else R.string.cd_expand_section,
                     ),
                     tint = resolvedSummaryColor,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .rotate(chevronRotation),
+                    modifier = Modifier.size(24.dp).rotate(chevronRotation),
                 )
             }
 
@@ -223,10 +207,7 @@ fun ExpressiveCollapsibleCard(
                 exit = fadeOut() + shrinkVertically(),
             ) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    HorizontalDivider(
-                        color = cs.outlineVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp),
-                    )
+                    HorizontalDivider(color = cs.outlineVariant, modifier = Modifier.padding(horizontal = 20.dp))
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -254,17 +235,11 @@ fun ExpressiveSwitchRow(
 ) {
     val cs = MaterialTheme.colorScheme
     val titleColor = if (emphasized) cs.onPrimaryContainer else cs.onSurface
-    val subtitleColor = if (emphasized) {
-        cs.onPrimaryContainer.copy(alpha = 0.78f)
-    } else {
-        cs.onSurfaceVariant
-    }
+    val subtitleColor = if (emphasized) cs.onPrimaryContainer.copy(alpha = 0.78f) else cs.onSurfaceVariant
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) {
         if (leadingIcon != null) {
             Icon(
@@ -276,17 +251,9 @@ fun ExpressiveSwitchRow(
             Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge,
-                color = titleColor,
-            )
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = titleColor)
             if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = subtitleColor,
-                )
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = subtitleColor)
             }
         }
         Spacer(Modifier.width(12.dp))
@@ -321,46 +288,25 @@ fun <T> ExpressiveDropdownRow(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = 48.dp),
+        modifier = modifier.fillMaxWidth().heightIn(min = 48.dp),
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyLarge,
-            modifier = Modifier.weight(1f),
-        )
+        Text(label, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f))
         Box {
             FilledTonalButton(
                 onClick = { menuExpanded = true },
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .testTag(testTag),
+                modifier = Modifier.heightIn(min = 48.dp).testTag(testTag),
             ) {
                 Text(currentLabel)
                 Spacer(Modifier.width(4.dp))
-                Icon(
-                    imageVector = BudsIcons.ExpandMore,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp),
-                )
+                Icon(BudsIcons.ExpandMore, contentDescription = null, modifier = Modifier.size(18.dp))
             }
-            DropdownMenu(
-                expanded = menuExpanded,
-                onDismissRequest = { menuExpanded = false },
-            ) {
+            DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                 options.forEach { (value, text) ->
                     DropdownMenuItem(
                         text = { Text(text) },
                         trailingIcon = if (value == selected) {
-                            {
-                                Icon(
-                                    imageVector = BudsIcons.Check,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            }
+                            { Icon(BudsIcons.Check, contentDescription = null, modifier = Modifier.size(18.dp)) }
                         } else {
                             null
                         },
@@ -392,32 +338,23 @@ fun <T> ExpressiveConnectedButtonGroup(
         horizontalArrangement = Arrangement.spacedBy(ButtonGroupDefaults.ConnectedSpaceBetween),
     ) {
         options.forEachIndexed { index, (value, label, icon) ->
-            val isSelected = value == selected
             val shapes = when (index) {
                 0 -> ButtonGroupDefaults.connectedLeadingButtonShapes()
                 options.lastIndex -> ButtonGroupDefaults.connectedTrailingButtonShapes()
                 else -> ButtonGroupDefaults.connectedMiddleButtonShapes()
             }
             ToggleButton(
-                checked = isSelected,
+                checked = value == selected,
                 onCheckedChange = { if (it) onSelect(value) },
                 modifier = Modifier
                     .weight(1f)
                     .heightIn(min = 48.dp)
                     .testTag("${testTagPrefix}_$index"),
                 shapes = shapes,
-                contentPadding = if (compactPadding) {
-                    PaddingValues(horizontal = 6.dp, vertical = 8.dp)
-                } else {
-                    PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                },
+                contentPadding = PaddingValues(horizontal = if (compactPadding) 6.dp else 12.dp, vertical = 8.dp),
             ) {
                 if (icon != null) {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    Icon(icon, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                 }
                 Text(
@@ -431,7 +368,7 @@ fun <T> ExpressiveConnectedButtonGroup(
     }
 }
 
-/** Compact pill badge used in banners and hints. */
+/** Rounded-rectangle banner used in alerts, warnings, and hints. */
 @Composable
 fun ExpressiveHintBanner(
     text: String,
@@ -440,26 +377,79 @@ fun ExpressiveHintBanner(
     containerColor: Color = MaterialTheme.colorScheme.surfaceContainerHighest,
     contentColor: Color = MaterialTheme.colorScheme.onSurfaceVariant,
 ) {
-    Surface(
-        modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        color = containerColor,
-    ) {
+    Surface(modifier = modifier.fillMaxWidth(), shape = RoundedCornerShape(18.dp), color = containerColor) {
         Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = contentColor,
-                modifier = Modifier.size(18.dp),
-            )
+            Icon(icon, contentDescription = null, tint = contentColor, modifier = Modifier.size(18.dp))
+            Text(text, style = MaterialTheme.typography.bodySmall, color = contentColor)
+        }
+    }
+}
+
+/** Shared modal/sheet header with a 44dp rounded icon badge, title, and optional subtitle. */
+@Composable
+fun ExpressiveModalHeader(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    badgeColor: Color = MaterialTheme.colorScheme.primaryContainer,
+    iconTint: Color = MaterialTheme.colorScheme.onPrimaryContainer,
+) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size(44.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(badgeColor),
+        ) {
+            Icon(icon, contentDescription = null, tint = iconTint, modifier = Modifier.size(24.dp))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.titleLarge, color = cs.onSurface)
+            if (subtitle != null) {
+                Text(subtitle, style = MaterialTheme.typography.labelSmall, color = cs.onSurfaceVariant)
+            }
+        }
+    }
+}
+
+/** Compact pill badge with optional leading icon used for status tags across cards and sheets. */
+@Composable
+fun ExpressivePillBadge(
+    text: String,
+    containerColor: Color,
+    contentColor: Color,
+    modifier: Modifier = Modifier,
+    textStyle: TextStyle = MaterialTheme.typography.labelMedium,
+    horizontalPadding: Dp = 10.dp,
+    verticalPadding: Dp = 4.dp,
+    leadingIcon: ImageVector? = null,
+) {
+    Surface(modifier = modifier, shape = CircleShape, color = containerColor) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        ) {
+            if (leadingIcon != null) {
+                Icon(leadingIcon, contentDescription = null, tint = contentColor, modifier = Modifier.size(16.dp))
+            }
             Text(
                 text = text,
-                style = MaterialTheme.typography.bodySmall,
+                style = textStyle,
                 color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }

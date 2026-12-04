@@ -49,6 +49,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.pk.budspro.Buds
 import dev.pk.budspro.FastPairState
@@ -121,31 +122,10 @@ fun FastPairSheet(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(cs.primaryContainer),
-                ) {
-                    Icon(
-                        imageVector = BudsIcons.BluetoothSearching,
-                        contentDescription = null,
-                        tint = cs.onPrimaryContainer,
-                        modifier = Modifier.size(24.dp),
-                    )
-                }
-                Text(
-                    text = stringResource(R.string.fast_pair_title),
-                    style = MaterialTheme.typography.titleLarge,
-                    color = cs.onSurface,
-                )
-            }
+            ExpressiveModalHeader(
+                icon = BudsIcons.BluetoothSearching,
+                title = stringResource(R.string.fast_pair_title),
+            )
 
             if (!shouldScan) {
                 AlreadyConnectedBudsCard(
@@ -277,49 +257,16 @@ private fun AlreadyConnectedBudsCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_bud_left),
-                    contentDescription = stringResource(R.string.cd_bud_left),
-                    tint = cs.primary,
-                    modifier = Modifier.size(48.dp),
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_buds_case),
-                    contentDescription = stringResource(R.string.cd_buds_case),
-                    tint = cs.onSurface,
-                    modifier = Modifier.size(52.dp),
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_bud_right),
-                    contentDescription = stringResource(R.string.cd_bud_right),
-                    tint = cs.primary,
-                    modifier = Modifier.size(48.dp),
-                )
-            }
+            BudsHardwareArtwork(budSize = 48.dp, caseSize = 52.dp)
 
-            Surface(shape = CircleShape, color = cs.secondaryContainer) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                ) {
-                    Icon(
-                        imageVector = BudsIcons.CheckCircle,
-                        contentDescription = null,
-                        tint = cs.onSecondaryContainer,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = stringResource(R.string.fast_pair_connected_title),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = cs.onSecondaryContainer,
-                    )
-                }
-            }
+            ExpressivePillBadge(
+                text = stringResource(R.string.fast_pair_connected_title),
+                containerColor = cs.secondaryContainer,
+                contentColor = cs.onSecondaryContainer,
+                horizontalPadding = 12.dp,
+                verticalPadding = 5.dp,
+                leadingIcon = BudsIcons.CheckCircle,
+            )
 
             Text(
                 text = deviceName ?: stringResource(R.string.app_title),
@@ -393,29 +340,7 @@ private fun DiscoveredBudsCard(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painter = painterResource(R.drawable.ic_bud_left),
-                    contentDescription = stringResource(R.string.cd_bud_left),
-                    tint = cs.primary,
-                    modifier = Modifier.size(52.dp),
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_buds_case),
-                    contentDescription = stringResource(R.string.cd_buds_case),
-                    tint = cs.onSurface,
-                    modifier = Modifier.size(56.dp),
-                )
-                Icon(
-                    painter = painterResource(R.drawable.ic_bud_right),
-                    contentDescription = stringResource(R.string.cd_bud_right),
-                    tint = cs.primary,
-                    modifier = Modifier.size(52.dp),
-                )
-            }
+            BudsHardwareArtwork(budSize = 52.dp, caseSize = 56.dp)
 
             Text(
                 text = device.name ?: stringResource(R.string.app_title),
@@ -424,25 +349,19 @@ private fun DiscoveredBudsCard(
             )
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(shape = CircleShape, color = cs.secondaryContainer) {
-                    Text(
-                        text = colorLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = cs.onSecondaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
-                Surface(shape = CircleShape, color = cs.primaryContainer) {
-                    Text(
-                        text = stringResource(
-                            if (device.isVeryClose) R.string.fast_pair_detected_badge
-                            else R.string.fast_pair_nearby_badge,
-                        ),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = cs.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    )
-                }
+                ExpressivePillBadge(
+                    text = colorLabel,
+                    containerColor = cs.secondaryContainer,
+                    contentColor = cs.onSecondaryContainer,
+                )
+                ExpressivePillBadge(
+                    text = stringResource(
+                        if (device.isVeryClose) R.string.fast_pair_detected_badge
+                        else R.string.fast_pair_nearby_badge,
+                    ),
+                    containerColor = cs.primaryContainer,
+                    contentColor = cs.onPrimaryContainer,
+                )
             }
 
             Text(
@@ -468,5 +387,33 @@ private fun DiscoveredBudsCard(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun BudsHardwareArtwork(budSize: Dp, caseSize: Dp) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            painter = painterResource(R.drawable.ic_bud_left),
+            contentDescription = stringResource(R.string.cd_bud_left),
+            tint = cs.primary,
+            modifier = Modifier.size(budSize),
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_buds_case),
+            contentDescription = stringResource(R.string.cd_buds_case),
+            tint = cs.onSurface,
+            modifier = Modifier.size(caseSize),
+        )
+        Icon(
+            painter = painterResource(R.drawable.ic_bud_right),
+            contentDescription = stringResource(R.string.cd_bud_right),
+            tint = cs.primary,
+            modifier = Modifier.size(budSize),
+        )
     }
 }

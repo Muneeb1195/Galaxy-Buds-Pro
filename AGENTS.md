@@ -20,7 +20,11 @@ app/src/main/java/dev/pk/budspro/
   protocol/FotaTransferEngine.kt    Stateful FOTA transfer protocol machine (0xBC/0xBD/0xBE/0xBF/0xBA/0xBB)
   protocol/SamsungBlePacketParser.kt Samsung Fast Pair BLE manufacturer-data parser
   BudsSession.kt                    One RFCOMM socket (secure, then insecure fallback); blocking read loop
-  Buds.kt                           Singleton: holder-counted connection loop, FIFO TX writer, re-lock, FOTA, Fast Pair
+  Buds.kt                           Singleton: holder-counted connection loop, FIFO TX writer, re-lock, command API
+  BudsModels.kt                     Shared UI/domain state models (Link, FotaState, FastPairState)
+  BudsFrameHandler.kt               Session-open initialization and incoming SPP frame router
+  FotaCoordinator.kt                FOTA version check, package download/SAF validation, and RFCOMM flash lifecycle
+  FastPairController.kt             BLE Fast Pair scanning and bond-state listener
   BluetoothReceiver.kt              Manifest receiver: ACL_CONNECTED -> one-shot lock re-send
   FotaService.kt                    Temporary connectedDevice foreground service active only during firmware flashing
   FotaRepository.kt                 Samsung FOTA manifest check + download + GitHub firmware archive fallback
@@ -28,7 +32,7 @@ app/src/main/java/dev/pk/budspro/
   LockTileService.kt                Quick Settings tile toggling touch lock
   NoiseTileService.kt               Quick Settings tile cycling noise modes (Off -> ANC -> Ambient)
   Prefs.kt                          SharedPreferences as StateFlows (lockTouch, lastNoiseMode, cached versions, address)
-  MainActivity.kt, ui/*             Compose Material 3 Expressive UI, single screen + Fast Pair & FOTA bottom sheets
+  MainActivity.kt, ui/*             Compose Material 3 Expressive UI (MainScreen + modular ui/components/*)
 app/src/test/.../
   ProtocolTest.kt                   Frame bytes captured from real earbuds; parser; real 0x61 payload
   FotaAndVersionTest.kt             FirmwareBinary, SwVersionDecoder, FotaTransferEngine tests
@@ -73,9 +77,9 @@ tools/*.swift                       macOS IOBluetooth tools used to reverse-engi
 
 `.github/workflows/release.yml` builds, tests, lints and publishes a signed `arm64-v8a` APK to GitHub Releases.
 
-- It runs on every push to `main` (auto-tagging `v<versionName>.<run_number>` and passing `-PciVersionName` / `-PciVersionCode` into Gradle), on a pushed tag `v*`, or manually (`workflow_dispatch` with optional `tag` input).
+- It runs on pushes to `main` (skipping docs/tools-only commits via `paths-ignore`, auto-tagging `v<versionName>.<run_number>`, passing `-PciVersionName`/`-PciVersionCode`, `--build-cache`, `--parallel`), on a pushed tag `v*`, or manually (`workflow_dispatch` with optional `tag` input).
 - Uses Android SDK 36 (`platforms;android-36`, `build-tools;36.0.0`) matching `compileSdk = 36`.
-- Publishes `BudsPro-v<version>-arm64.apk` and `BudsPro-v<version>-arm64.apk.sha256`. The README links to `releases/latest`.
+- Publishes `BudsPro-v<version>-arm64.apk` and `BudsPro-v<version>-arm64.apk.sha256` with an APK size/SHA-256 summary, and uploads lint reports on failure. The README links to `releases/latest`.
 - Repository secrets for production release signing, recreated from the owner's local `keystore/`:
   - `KEYSTORE_BASE64` (`base64 -i keystore/release.jks`);
   - `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`.

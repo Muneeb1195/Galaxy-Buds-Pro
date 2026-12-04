@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.pk.budspro.R
 import dev.pk.budspro.protocol.BudsState
@@ -98,17 +97,13 @@ fun BatteryHeroDeck(
                         1 -> stringResource(R.string.placement_one_wearing)
                         else -> stringResource(R.string.placement_unknown)
                     }
-                    Surface(
-                        shape = CircleShape,
-                        color = if (wearingCount > 0) cs.secondaryContainer else cs.surfaceContainerHighest,
-                    ) {
-                        Text(
-                            text = badgeLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = if (wearingCount > 0) cs.onSecondaryContainer else cs.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
-                        )
-                    }
+                    ExpressivePillBadge(
+                        text = badgeLabel,
+                        containerColor = if (wearingCount > 0) cs.secondaryContainer else cs.surfaceContainerHighest,
+                        contentColor = if (wearingCount > 0) cs.onSecondaryContainer else cs.onSurfaceVariant,
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 5.dp,
+                    )
                 }
             }
 
@@ -300,29 +295,23 @@ private fun DeviceBatteryPod(
 
             Spacer(Modifier.height(6.dp))
 
-            Surface(
-                shape = CircleShape,
-                color = when {
+            ExpressivePillBadge(
+                text = placementLabel,
+                containerColor = when {
                     lowBattery -> cs.error.copy(alpha = 0.14f)
                     active && useTertiaryAccent -> cs.tertiary.copy(alpha = 0.16f)
                     active -> cs.primary.copy(alpha = 0.14f)
                     else -> cs.surfaceContainerHighest.copy(alpha = 0.75f)
                 },
-            ) {
-                Text(
-                    text = placementLabel,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = when {
-                        lowBattery -> cs.error
-                        active && useTertiaryAccent -> cs.tertiary
-                        active -> cs.primary
-                        else -> cs.onSurfaceVariant
-                    },
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                )
-            }
+                contentColor = when {
+                    lowBattery -> cs.error
+                    active && useTertiaryAccent -> cs.tertiary
+                    active -> cs.primary
+                    else -> cs.onSurfaceVariant
+                },
+                horizontalPadding = 8.dp,
+                verticalPadding = 3.dp,
+            )
         }
     }
 }

@@ -3,6 +3,7 @@ name: Release
 on:
   push:
     branches: ["main"]
+    paths-ignore: ["**/*.md", "tools/**", ".gitignore"]
     tags: ["v*"]
   workflow_dispatch:
     inputs:
@@ -68,6 +69,8 @@ jobs:
           packages: "platforms;android-36 build-tools;36.0.0"
 
       - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-home-cache-cleanup: true
 
       - name: Configure release signing (secrets or debug fallback)
         env:
@@ -102,9 +105,17 @@ jobs:
       - name: Test, lint, and build arm64 release APK
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest lintRelease assembleRelease \
+          ./gradlew --no-daemon --build-cache --parallel testDebugUnitTest lintRelease assembleRelease \
             -PciVersionCode="$VERSION_CODE" \
             -PciVersionName="$VERSION"
+
+      - name: Upload lint report on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lint-report-release
+          path: app/build/reports/lint-results-release.html
+          if-no-files-found: ignore
 
       - name: Verify signature and package arm64 APK
         run: |
@@ -113,6 +124,14 @@ jobs:
           out="BudsPro-v${VERSION}-arm64.apk"
           cp "$apk" "$out"
           sha256sum "$out" > "${out}.sha256"
+          apk_bytes=$(wc -c < "$out")
+          apk_kb=$((apk_bytes / 1024))
+          {
+            echo "### Buds Pro Control \`${TAG}\`"
+            echo "- **APK:** \`${out}\` (${apk_kb} KB / ${apk_bytes} bytes)"
+            echo "- **Signing:** ${SIGNING_MODE}"
+            echo "- **SHA-256:** \`$(cut -d' ' -f1 "${out}.sha256")\`"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - uses: softprops/action-gh-release@v2
         with:

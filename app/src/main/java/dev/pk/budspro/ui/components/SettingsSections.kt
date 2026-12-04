@@ -311,18 +311,13 @@ fun TouchAndFindSection(
                         modifier = Modifier.weight(1f),
                     )
                     if (ringing) {
-                        Surface(
-                            shape = CircleShape,
-                            color = cs.error.copy(alpha = 0.16f),
+                        ExpressivePillBadge(
+                            text = stringResource(R.string.find_ringing_badge),
+                            containerColor = cs.error.copy(alpha = 0.16f),
+                            contentColor = cs.error,
+                            textStyle = MaterialTheme.typography.labelSmall,
                             modifier = Modifier.testTag("find_ringing_badge"),
-                        ) {
-                            Text(
-                                text = stringResource(R.string.find_ringing_badge),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = cs.error,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            )
-                        }
+                        )
                     }
                 }
                 Text(

@@ -5,30 +5,16 @@ import android.annotation.SuppressLint
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.BluetoothManager
-import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.SystemClock
 import android.service.quicksettings.TileService
 import android.util.Log
 import dev.pk.budspro.protocol.BudsState
-import dev.pk.budspro.protocol.FirmwareBinary
-import dev.pk.budspro.protocol.FirmwareParseResult
-import dev.pk.budspro.protocol.FotaAction
-import dev.pk.budspro.protocol.FotaError
-import dev.pk.budspro.protocol.FotaStage
-import dev.pk.budspro.protocol.FotaTransferEngine
-import dev.pk.budspro.protocol.Frame
 import dev.pk.budspro.protocol.Msg
 import dev.pk.budspro.protocol.NearbyBudsPro
 import dev.pk.budspro.protocol.NoiseMode
-import dev.pk.budspro.protocol.Placement
-import dev.pk.budspro.protocol.SwVersionDecoder
-import dev.pk.budspro.protocol.u
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -42,62 +28,12 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.flow.updateAndGet
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
-
-enum class Link { NO_PERMISSION, BT_OFF, NO_DEVICE, CONNECTING, CONNECTED, DISCONNECTED }
-
-sealed interface FotaState {
-    data class Idle(
-        val checkResult: UpdateCheckResult? = null,
-        val error: FotaError? = null,
-    ) : FotaState
-
-    data object Checking : FotaState
-
-    data class Downloading(
-        val progress: Float,
-        val bytesRead: Long,
-        val totalBytes: Long,
-    ) : FotaState
-
-    data class ReadyToFlash(
-        val binary: FirmwareBinary,
-        val sourceLabel: String,
-    ) : FotaState
-
-    data class Transferring(
-        val stage: FotaStage,
-        val progress: Float,
-        val currentSegment: Int,
-        val totalSegments: Int,
-        val bytesPerSec: Int,
-        val canCancel: Boolean,
-    ) : FotaState
-
-    data class Succeeded(
-        val previousVersion: String?,
-    ) : FotaState
-
-    data class Failed(
-        val error: FotaError,
-    ) : FotaState
-}
-
-sealed interface FastPairState {
-    data object Idle : FastPairState
-    data object Scanning : FastPairState
-    data class Discovered(val device: NearbyBudsPro) : FastPairState
-    data class Bonding(val device: NearbyBudsPro) : FastPairState
-    data class Paired(val address: String) : FastPairState
-    data class Error(val message: String) : FastPairState
-}
 
 /**
  * Single entry point for talking to the earbuds. The link stays open only while at least one
@@ -109,8 +45,6 @@ object Buds {
     const val HOLD_UI = "ui"
     private const val HOLD_ONESHOT = "oneshot"
     private const val HOLD_FOTA = "fota"
-    private const val FOTA_PACKET_TIMEOUT_MS = 8_000L
-    private const val BOND_TIMEOUT_MS = 30_000L
     const val FOTA_MIN_BATTERY = 20
 
     private lateinit var app: Context
@@ -123,7 +57,6 @@ object Buds {
         Thread(r, "Buds-TX").apply { isDaemon = true }
     }.asCoroutineDispatcher()
     private val txScope = CoroutineScope(SupervisorJob() + txDispatcher)
-    private val fotaEngine = FotaTransferEngine()
 
     private val _link = MutableStateFlow(Link.DISCONNECTED)
     val link: StateFlow<Link> = _link
@@ -135,11 +68,38 @@ object Buds {
     private val _failures = MutableStateFlow(0)
     val failures: StateFlow<Int> = _failures
 
-    private val _fotaState = MutableStateFlow<FotaState>(FotaState.Idle())
-    val fotaState: StateFlow<FotaState> = _fotaState
+    private val fota = FotaCoordinator(
+        scope = scope,
+        currentState = { _state.value },
+        isSessionOpen = { session != null },
+        currentSessionGen = { sessionGen.get() },
+        sendFrame = { id, payload, expectedGen -> enqueueSend(id, payload, expectedGen) },
+        acquireLease = { acquire(HOLD_FOTA) },
+        releaseLease = { release(HOLD_FOTA) },
+        onVersionsCleared = {
+            prefs.clearCachedVersions()
+            _state.update { it.copy(swVersion = null, build = null) }
+        },
+    )
+    val fotaState: StateFlow<FotaState> = fota.state
 
-    private val _fastPairState = MutableStateFlow<FastPairState>(FastPairState.Idle)
-    val fastPairState: StateFlow<FastPairState> = _fastPairState
+    private val fastPair: FastPairController by lazy {
+        FastPairController(
+            app = app,
+            scope = scope,
+            hasScanPermission = ::hasScanPermission,
+            hasConnectPermission = ::hasPermission,
+            remoteDevice = { address ->
+                try {
+                    adapter?.getRemoteDevice(address)
+                } catch (_: IllegalArgumentException) {
+                    null
+                }
+            },
+            onBonded = ::selectDevice,
+        )
+    }
+    val fastPairState: StateFlow<FastPairState> get() = fastPair.state
 
     @Volatile private var session: BudsSession? = null
     @Volatile private var connectedAddress: String? = null
@@ -153,17 +113,21 @@ object Buds {
     private val oneshotLock = Any()
     private var oneshotLockJob: Job? = null
     private var oneshotNoiseJob: Job? = null
-    private val fotaActionLock = Any()
-    private val fotaOpGen = AtomicLong(0L)
-    private val fotaWatchdogGen = AtomicLong(0L)
-    private var fotaJob: Job? = null
-    private var fotaWatchdogJob: Job? = null
-    private var fotaTransferStartMs: Long = 0L
-    private var fotaPreFlashVersion: String? = null
-    private val fastPairGen = AtomicLong(0L)
-    private var interactiveBleScanner: SamsungBleScanner? = null
-    private var bondReceiver: BroadcastReceiver? = null
-    private var bondTimeoutJob: Job? = null
+
+    private val frameHandler by lazy {
+        BudsFrameHandler(
+            prefs = prefs,
+            state = _state,
+            fota = fota,
+            lockAcks = lockAcks,
+            isSessionValid = { expected, gen -> session === expected && sessionGen.get() == gen },
+            isGenCurrent = { gen -> sessionGen.get() == gen },
+            currentAddress = { connectedAddress },
+            sendCommand = { id, gen -> send(id, expectedGen = gen) },
+            relock = { force, gen -> relock(force = force, expectedGen = gen) },
+            onNoiseModeUpdated = { requestTileRefresh(NoiseTileService::class.java) },
+        )
+    }
 
     @Synchronized
     fun init(context: Context) {
@@ -299,9 +263,9 @@ object Buds {
                 continue
             }
             _link.value = Link.CONNECTED
-            onConnected(device.address, curSessionScope, gen)
+            frameHandler.onConnected(device.address, curSessionScope, gen)
             try {
-                s.readLoop { frame -> handle(frame, s, curSessionScope, gen) }
+                s.readLoop { frame -> frameHandler.handle(frame, s, curSessionScope, gen) }
             } finally {
                 sessionGen.incrementAndGet()
                 curSessionScope.cancel()
@@ -310,14 +274,7 @@ object Buds {
                     if (sessionScope === curSessionScope) sessionScope = null
                     connectedAddress = null
                 }
-                synchronized(fotaActionLock) {
-                    if (fotaEngine.isActive) {
-                        fotaWatchdogGen.incrementAndGet()
-                        fotaWatchdogJob?.cancel()
-                        fotaWatchdogJob = null
-                        handleFotaActionsLocked(fotaEngine.onDisconnected())
-                    }
-                }
+                fota.onDisconnected()
                 _state.update { it.copy(findingEarbuds = false) }
                 _link.value = Link.DISCONNECTED
             }
@@ -331,108 +288,6 @@ object Buds {
         withTimeoutOrNull(ms) { wakeup.receive() }
     }
 
-    private fun onConnected(deviceAddress: String, curSessionScope: CoroutineScope, gen: Long) {
-        if (prefs.lockTouch.value && !fotaEngine.isActive) {
-            relock(force = true, expectedGen = gen)
-            curSessionScope.launch {
-                delay(2_500)
-                if (sessionGen.get() == gen && !fotaEngine.isActive) relock(force = true, expectedGen = gen)
-            }
-        }
-        val cachedBuild = prefs.getCachedBuild(deviceAddress)
-        val cachedSw = prefs.getCachedSwVersion(deviceAddress)
-        if (cachedBuild != null || cachedSw != null) {
-            _state.update { it.copy(build = cachedBuild ?: it.build, swVersion = cachedSw ?: it.swVersion) }
-        }
-        if (cachedBuild == null) send(Msg.BUILD_INFO, expectedGen = gen)
-        if (cachedSw == null) {
-            send(Msg.FOTA_DEVICE_INFO_SW_VERSION, expectedGen = gen)
-            send(Msg.DEBUG_GET_ALL_DATA, expectedGen = gen)
-        }
-    }
-
-    private fun handle(f: Frame, expectedSession: BudsSession, curSessionScope: CoroutineScope, gen: Long) {
-        if (session !== expectedSession || sessionGen.get() != gen) return
-        val p = f.payload
-        when (f.id) {
-            Msg.FOTA_OPEN, Msg.FOTA_CONTROL, Msg.FOTA_UPDATE, Msg.FOTA_RESULT, Msg.FOTA_EMERGENCY -> {
-                synchronized(fotaActionLock) {
-                    if (fotaEngine.isActive) {
-                        fotaWatchdogGen.incrementAndGet()
-                        fotaWatchdogJob?.cancel()
-                        fotaWatchdogJob = null
-                        handleFotaActionsLocked(fotaEngine.onFrame(f))
-                    }
-                }
-            }
-            Msg.FOTA_DEVICE_INFO_SW_VERSION -> {
-                SwVersionDecoder.decodeFromFotaInfo(p)?.let { sw ->
-                    _state.update { it.copy(swVersion = sw) }
-                    prefs.setCachedSwVersion(connectedAddress, sw)
-                }
-            }
-            Msg.DEBUG_GET_ALL_DATA -> {
-                if (_state.value.swVersion == null) {
-                    SwVersionDecoder.decodeFromDebugAllData(p)?.let { sw ->
-                        _state.update { it.copy(swVersion = sw) }
-                        prefs.setCachedSwVersion(connectedAddress, sw)
-                    }
-                }
-            }
-            Msg.STATUS_UPDATED -> {
-                var old = _state.value
-                val new = _state.updateAndGet { cur ->
-                    old = cur
-                    cur.withStatus(p)
-                }
-                if (fotaEngine.isActive) return
-                val caseOrCoupleChanged = old.coupled != new.coupled ||
-                    old.placementL == Placement.IN_CASE || new.placementL == Placement.IN_CASE ||
-                    old.placementR == Placement.IN_CASE || new.placementR == Placement.IN_CASE
-                if (caseOrCoupleChanged &&
-                    (old.placementL != new.placementL || old.placementR != new.placementR || old.coupled != new.coupled)
-                ) {
-                    relock(force = true, expectedGen = gen)
-                    curSessionScope.launch {
-                        delay(2_000)
-                        if (sessionGen.get() == gen && !fotaEngine.isActive) relock(force = true, expectedGen = gen)
-                    }
-                }
-            }
-            Msg.EXTENDED_STATUS -> {
-                val new = _state.updateAndGet { cur -> cur.withExtended(p) }
-                new.noiseMode?.let { mode ->
-                    prefs.setLastNoiseMode(mode)
-                    requestTileRefresh(NoiseTileService::class.java)
-                }
-                if (!fotaEngine.isActive && new.touchLocked == false) {
-                    relock(expectedGen = gen)
-                }
-            }
-            Msg.NOISE_CONTROLS_UPDATE -> if (p.isNotEmpty()) {
-                val mode = p[0].u
-                _state.update { it.copy(noiseMode = mode) }
-                prefs.setLastNoiseMode(mode)
-                requestTileRefresh(NoiseTileService::class.java)
-            }
-            Msg.TOUCH_UPDATED -> if (p.isNotEmpty()) {
-                _state.update { it.copy(touchLocked = p[0].u == 1) }
-                if (p[0].u != 1 && !fotaEngine.isActive) relock()
-            }
-            Msg.TOUCH_ON_BUDS -> if (!fotaEngine.isActive) relock()
-            Msg.ACK -> if (p.size >= 2 && p[0].u == Msg.LOCK_TOUCHPAD) {
-                val locked = p[1].u == 1
-                _state.update { it.copy(touchLocked = locked) }
-                lockAcks.tryEmit(locked)
-            }
-            Msg.BUILD_INFO -> if (p.size > 2 && _state.value.build == null) {
-                val text = String(p, 2, p.size - 2, Charsets.US_ASCII).trim { it <= ' ' }
-                _state.update { it.copy(build = text) }
-                prefs.setCachedBuild(connectedAddress, text)
-            }
-        }
-    }
-
     private fun requestTileRefresh(serviceClass: Class<out TileService>) {
         try {
             TileService.requestListeningState(app, ComponentName(app, serviceClass))
@@ -441,7 +296,7 @@ object Buds {
     }
 
     private fun relock(force: Boolean = false, expectedGen: Long? = sessionGen.get()) {
-        if (!prefs.lockTouch.value || fotaEngine.isActive) return
+        if (!prefs.lockTouch.value || fota.isActive) return
         val now = System.currentTimeMillis()
         if (!force && now - lastRelock < 700) return
         lastRelock = now
@@ -474,294 +329,33 @@ object Buds {
 
     // ---- Software Update (FOTA) ----
 
-    fun checkFirmwareUpdate() {
-        if (fotaEngine.isActive) return
-        fotaJob?.cancel()
-        val opGen = fotaOpGen.incrementAndGet()
-        _fotaState.value = FotaState.Checking
-        fotaJob = scope.launch {
-            val outcome = FotaRepository.checkLatestOfficial(_state.value.swVersion)
-            if (!isActive || fotaOpGen.get() != opGen || fotaEngine.isActive) return@launch
-            _fotaState.value = when (outcome) {
-                is FotaCheckOutcome.Found -> FotaState.Idle(checkResult = outcome.result)
-                is FotaCheckOutcome.Failed -> FotaState.Idle(error = FotaError.Network(outcome.detail))
-            }
-        }
-    }
-
-    fun downloadLatestFirmware() {
-        if (fotaEngine.isActive) return
-        val check = (_fotaState.value as? FotaState.Idle)?.checkResult ?: return
-        fotaJob?.cancel()
-        val opGen = fotaOpGen.incrementAndGet()
-        _fotaState.value = FotaState.Downloading(0f, 0L, -1L)
-        fotaJob = scope.launch {
-            val outcome = FotaRepository.downloadAndVerify(
-                url = check.downloadUrl,
-                fallbackUrl = check.fallbackDownloadUrl,
-                versionHint = check.latestVersion,
-                onProgress = { progress, read, total ->
-                    if (isActive && fotaOpGen.get() == opGen && !fotaEngine.isActive) {
-                        _fotaState.value = FotaState.Downloading(progress, read, total)
-                    }
-                },
-            )
-            if (!isActive || fotaOpGen.get() != opGen || fotaEngine.isActive) return@launch
-            _fotaState.value = when (outcome) {
-                is FotaDownloadOutcome.Parsed -> when (val parsed = outcome.result) {
-                    is FirmwareParseResult.Valid -> FotaState.ReadyToFlash(parsed.binary, check.latestVersion)
-                    FirmwareParseResult.WrongModel -> FotaState.Failed(FotaError.WrongModel)
-                    FirmwareParseResult.InvalidFormat, FirmwareParseResult.ChecksumMismatch ->
-                        FotaState.Failed(FotaError.InvalidBinary)
-                }
-                is FotaDownloadOutcome.NetworkError -> FotaState.Failed(FotaError.Network(outcome.detail))
-            }
-        }
-    }
-
-    fun loadLocalFirmware(context: Context, uri: Uri) {
-        if (fotaEngine.isActive) return
-        fotaJob?.cancel()
-        val opGen = fotaOpGen.incrementAndGet()
-        fotaJob = scope.launch {
-            val (name, parsed) = FotaRepository.loadLocalBinary(context.applicationContext, uri)
-            if (!isActive || fotaOpGen.get() != opGen || fotaEngine.isActive) return@launch
-            _fotaState.value = when (parsed) {
-                is FirmwareParseResult.Valid -> FotaState.ReadyToFlash(
-                    binary = parsed.binary,
-                    sourceLabel = parsed.binary.detectedVersion ?: name,
-                )
-                FirmwareParseResult.WrongModel -> FotaState.Failed(FotaError.WrongModel)
-                FirmwareParseResult.InvalidFormat, FirmwareParseResult.ChecksumMismatch ->
-                    FotaState.Failed(FotaError.InvalidBinary)
-            }
-        }
-    }
-
-    fun startFirmwareFlash(context: Context) {
-        val ready = _fotaState.value as? FotaState.ReadyToFlash ?: return
-        val cur = _state.value
-        if (session == null || !cur.hasStatus) {
-            _fotaState.value = FotaState.Failed(FotaError.Disconnected)
-            return
-        }
-        if (!cur.coupled || cur.batteryL == null || cur.batteryR == null) {
-            _fotaState.value = FotaState.Failed(FotaError.NotCoupled)
-            return
-        }
-        if (cur.batteryL < FOTA_MIN_BATTERY || cur.batteryR < FOTA_MIN_BATTERY) {
-            _fotaState.value = FotaState.Failed(FotaError.LowBattery)
-            return
-        }
-
-        fotaOpGen.incrementAndGet()
-        fotaJob?.cancel()
-        fotaJob = null
-        fotaPreFlashVersion = cur.swVersion
-        fotaTransferStartMs = SystemClock.elapsedRealtime()
-        acquire(HOLD_FOTA)
-        // Transition _fotaState to Transferring BEFORE starting FotaService so it never self-stops.
-        synchronized(fotaActionLock) {
-            handleFotaActionsLocked(fotaEngine.start(ready.binary))
-        }
-        FotaService.start(context.applicationContext)
-    }
-
-    fun cancelFirmwareFlash() {
-        fotaOpGen.incrementAndGet()
-        fotaJob?.cancel()
-        fotaJob = null
-        synchronized(fotaActionLock) {
-            if (fotaEngine.isActive) {
-                fotaWatchdogGen.incrementAndGet()
-                fotaWatchdogJob?.cancel()
-                fotaWatchdogJob = null
-                handleFotaActionsLocked(fotaEngine.cancel())
-            } else {
-                _fotaState.value = FotaState.Idle()
-            }
-        }
-    }
-
-    fun dismissFotaErrorOrResult() {
-        if (!fotaEngine.isActive) {
-            val priorCheck = (_fotaState.value as? FotaState.Idle)?.checkResult
-            _fotaState.value = FotaState.Idle(checkResult = priorCheck)
-        }
-    }
-
-    private fun handleFotaActionsLocked(actions: List<FotaAction>) {
-        val curGen = sessionGen.get()
-        actions.forEach { action ->
-            when (action) {
-                is FotaAction.SendFrame -> {
-                    armFotaWatchdogLocked()
-                    enqueueSend(action.id, action.payload, expectedGen = curGen)
-                }
-                is FotaAction.Progress -> {
-                    val snap = action.snapshot
-                    val elapsedSec = ((SystemClock.elapsedRealtime() - fotaTransferStartMs) / 1000.0)
-                        .coerceAtLeast(0.5)
-                    val kbps = ((snap.bytesTransferred / 1024.0) / elapsedSec).toInt().coerceAtLeast(0)
-                    _fotaState.value = FotaState.Transferring(
-                        stage = snap.stage,
-                        progress = snap.progress,
-                        currentSegment = snap.currentSegmentIndex,
-                        totalSegments = snap.totalSegments,
-                        bytesPerSec = kbps,
-                        canCancel = snap.canCancel,
-                    )
-                }
-                FotaAction.Completed -> {
-                    fotaWatchdogGen.incrementAndGet()
-                    fotaWatchdogJob?.cancel()
-                    fotaWatchdogJob = null
-                    prefs.clearCachedVersions()
-                    _state.update { it.copy(swVersion = null, build = null) }
-                    _fotaState.value = FotaState.Succeeded(previousVersion = fotaPreFlashVersion)
-                    release(HOLD_FOTA)
-                }
-                is FotaAction.Failed -> {
-                    fotaWatchdogGen.incrementAndGet()
-                    fotaWatchdogJob?.cancel()
-                    fotaWatchdogJob = null
-                    _fotaState.value = FotaState.Failed(action.error)
-                    release(HOLD_FOTA)
-                }
-            }
-        }
-    }
-
-    private fun armFotaWatchdogLocked() {
-        val watchdogGen = fotaWatchdogGen.incrementAndGet()
-        fotaWatchdogJob?.cancel()
-        fotaWatchdogJob = scope.launch {
-            delay(FOTA_PACKET_TIMEOUT_MS)
-            synchronized(fotaActionLock) {
-                if (fotaWatchdogGen.get() == watchdogGen && fotaEngine.isActive) {
-                    handleFotaActionsLocked(fotaEngine.onTimeout())
-                }
-            }
-        }
-    }
+    fun checkFirmwareUpdate() = fota.checkUpdate()
+    fun downloadLatestFirmware() = fota.downloadLatest()
+    fun loadLocalFirmware(context: Context, uri: Uri) = fota.loadLocal(context, uri)
+    fun startFirmwareFlash(context: Context) = fota.startFlash(context)
+    fun cancelFirmwareFlash() = fota.cancel()
+    fun dismissFotaErrorOrResult() = fota.dismissErrorOrResult()
 
     // ---- Samsung BLE Fast Pair ----
 
-    fun startFastPairScan() {
-        if (!hasScanPermission()) return
-        stopFastPairScan()
-        val gen = fastPairGen.incrementAndGet()
-        val scanner = SamsungBleScanner(app)
-        interactiveBleScanner = scanner
-        _fastPairState.value = FastPairState.Scanning
-        val started = scanner.start { nearby ->
-            if (fastPairGen.get() != gen) return@start
-            val current = _fastPairState.value
-            if (current is FastPairState.Bonding || current is FastPairState.Paired) return@start
-            // Prefer stronger signal or newly discovered Buds Pro.
-            val existing = (current as? FastPairState.Discovered)?.device
-            if (existing == null || existing.address == nearby.address || nearby.rssi > existing.rssi + 4) {
-                _fastPairState.value = FastPairState.Discovered(nearby)
-            }
-        }
-        if (!started && fastPairGen.get() == gen) {
-            _fastPairState.value = FastPairState.Error("Bluetooth scanner unavailable")
+    fun startFastPairScan() = fastPair.startScan()
+    fun stopFastPairScan() = fastPair.stopScan()
+    fun resetFastPairState() = fastPair.reset()
+    fun pairDiscoveredDevice(device: NearbyBudsPro) = fastPair.pair(device)
+
+    // ---- touch lock & one-shot sync ----
+
+    private suspend fun runOneshotSync(timeoutMs: Long, block: suspend () -> Boolean): Boolean {
+        acquire(HOLD_ONESHOT)
+        return try {
+            withTimeoutOrNull(timeoutMs) {
+                _link.first { it == Link.CONNECTED }
+                block()
+            } ?: false
+        } finally {
+            release(HOLD_ONESHOT)
         }
     }
-
-    fun stopFastPairScan() {
-        fastPairGen.incrementAndGet()
-        bondTimeoutJob?.cancel()
-        bondTimeoutJob = null
-        interactiveBleScanner?.stop()
-        interactiveBleScanner = null
-        unregisterBondReceiver()
-        if (_fastPairState.value !is FastPairState.Paired) {
-            _fastPairState.value = FastPairState.Idle
-        }
-    }
-
-    fun resetFastPairState() {
-        stopFastPairScan()
-        _fastPairState.value = FastPairState.Idle
-    }
-
-    fun pairDiscoveredDevice(device: NearbyBudsPro) {
-        if (!hasPermission()) return
-        val gen = fastPairGen.incrementAndGet()
-        bondTimeoutJob?.cancel()
-        bondTimeoutJob = null
-        interactiveBleScanner?.stop()
-        interactiveBleScanner = null
-        val remote = try {
-            adapter?.getRemoteDevice(device.address)
-        } catch (_: IllegalArgumentException) {
-            null
-        }
-        if (remote == null) {
-            _fastPairState.value = FastPairState.Error("Invalid Bluetooth address")
-            return
-        }
-        if (remote.bondState == BluetoothDevice.BOND_BONDED) {
-            selectDevice(remote.address)
-            _fastPairState.value = FastPairState.Paired(remote.address)
-            return
-        }
-        _fastPairState.value = FastPairState.Bonding(device)
-        registerBondReceiver(remote.address, gen)
-        if (!remote.createBond()) {
-            unregisterBondReceiver()
-            _fastPairState.value = FastPairState.Error("Could not start Bluetooth pairing")
-            return
-        }
-        bondTimeoutJob = scope.launch {
-            delay(BOND_TIMEOUT_MS)
-            if (fastPairGen.get() == gen && _fastPairState.value is FastPairState.Bonding) {
-                unregisterBondReceiver()
-                _fastPairState.value = FastPairState.Error("Pairing timed out")
-            }
-        }
-    }
-
-    private fun registerBondReceiver(targetAddress: String, gen: Long) {
-        unregisterBondReceiver()
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(context: Context, intent: Intent) {
-                if (fastPairGen.get() != gen) return
-                if (intent.action != BluetoothDevice.ACTION_BOND_STATE_CHANGED) return
-                val dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
-                if (dev == null || !dev.address.equals(targetAddress, ignoreCase = true)) return
-                when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)) {
-                    BluetoothDevice.BOND_BONDED -> {
-                        bondTimeoutJob?.cancel()
-                        bondTimeoutJob = null
-                        unregisterBondReceiver()
-                        selectDevice(dev.address)
-                        _fastPairState.value = FastPairState.Paired(dev.address)
-                    }
-                    BluetoothDevice.BOND_NONE -> {
-                        bondTimeoutJob?.cancel()
-                        bondTimeoutJob = null
-                        unregisterBondReceiver()
-                        _fastPairState.value = FastPairState.Error("Pairing was cancelled or timed out")
-                    }
-                }
-            }
-        }
-        bondReceiver = receiver
-        app.registerReceiver(receiver, IntentFilter(BluetoothDevice.ACTION_BOND_STATE_CHANGED), Context.RECEIVER_EXPORTED)
-    }
-
-    private fun unregisterBondReceiver() {
-        val r = bondReceiver ?: return
-        bondReceiver = null
-        try {
-            app.unregisterReceiver(r)
-        } catch (_: Exception) {
-        }
-    }
-
-    // ---- touch lock ----
 
     fun setLockTouch(enabled: Boolean) {
         prefs.setLockTouch(enabled)
@@ -777,26 +371,18 @@ object Buds {
         }
     }
 
-    suspend fun syncLockOnce(timeoutMs: Long = 25_000): Boolean {
-        acquire(HOLD_ONESHOT)
-        try {
-            return withTimeoutOrNull(timeoutMs) {
-                _link.first { it == Link.CONNECTED }
-                var acked = false
-                repeat(3) {
-                    val want = prefs.lockTouch.value
-                    if (acked) return@repeat
-                    withContext(txDispatcher) {
-                        sendRawOnTx(Msg.LOCK_TOUCHPAD, byteArrayOf(if (want) 1 else 0))
-                    }
-                    acked = withTimeoutOrNull(2_000) { lockAcks.first { it == want } } != null
-                }
-                delay(3_500)
-                acked
-            } ?: false
-        } finally {
-            release(HOLD_ONESHOT)
+    suspend fun syncLockOnce(timeoutMs: Long = 25_000): Boolean = runOneshotSync(timeoutMs) {
+        var acked = false
+        repeat(3) {
+            val want = prefs.lockTouch.value
+            if (acked) return@repeat
+            withContext(txDispatcher) {
+                sendRawOnTx(Msg.LOCK_TOUCHPAD, byteArrayOf(if (want) 1 else 0))
+            }
+            acked = withTimeoutOrNull(2_000) { lockAcks.first { it == want } } != null
         }
+        delay(3_500)
+        acked
     }
 
     // ---- hardware settings ----
@@ -835,24 +421,15 @@ object Buds {
         return next
     }
 
-    suspend fun syncNoiseModeOnce(mode: Int, timeoutMs: Long = 15_000): Boolean {
-        acquire(HOLD_ONESHOT)
-        try {
-            return withTimeoutOrNull(timeoutMs) {
-                _link.first { it == Link.CONNECTED }
-                withContext(txDispatcher) {
-                    sendRawOnTx(Msg.NOISE_CONTROLS, byteArrayOf(mode.toByte()))
-                }
-                delay(1_200)
-                true
-            } ?: false
-        } finally {
-            release(HOLD_ONESHOT)
+    private suspend fun syncNoiseModeOnce(mode: Int, timeoutMs: Long = 15_000): Boolean = runOneshotSync(timeoutMs) {
+        withContext(txDispatcher) {
+            sendRawOnTx(Msg.NOISE_CONTROLS, byteArrayOf(mode.toByte()))
         }
+        delay(1_200)
+        true
     }
 
     fun setAncLevel(level: Int) = command(Msg.NOISE_REDUCTION_LEVEL, level) { copy(ancLevel = level) }
-
     fun setAmbientVolume(v: Int) = command(Msg.AMBIENT_VOLUME, v) { copy(ambientVolume = v) }
     fun setEqualizer(preset: Int) = command(Msg.EQUALIZER, preset) { copy(equalizer = preset) }
     fun setGamingMode(on: Boolean) = command(Msg.GAMING_MODE, on.bit) { copy(gamingMode = on) }

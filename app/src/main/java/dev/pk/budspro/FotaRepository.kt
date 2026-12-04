@@ -8,6 +8,7 @@ import dev.pk.budspro.protocol.FirmwareParseResult
 import dev.pk.budspro.protocol.SwVersionDecoder
 import java.io.ByteArrayOutputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.SocketTimeoutException
 import java.net.URL
@@ -173,17 +174,7 @@ object FotaRepository {
         val displayName = queryDisplayName(context, uri) ?: "local.bin"
         val bytes = try {
             context.contentResolver.openInputStream(uri)?.use { input ->
-                val out = ByteArrayOutputStream()
-                val buf = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    total += n
-                    if (total > MAX_BINARY_BYTES) return displayName to FirmwareParseResult.InvalidFormat
-                    out.write(buf, 0, n)
-                }
-                out.toByteArray()
+                readBoundedStream(input)
             }
         } catch (_: Exception) {
             null
@@ -273,31 +264,45 @@ object FotaRepository {
             if (total > MAX_BINARY_BYTES) {
                 return FotaDownloadOutcome.Parsed(FirmwareParseResult.InvalidFormat)
             }
-
-            val out = ByteArrayOutputStream(if (total > 0) total.toInt() else 2 * 1024 * 1024)
-            val buf = ByteArray(8192)
-            var readTotal = 0L
-            conn.inputStream.use { input ->
-                while (true) {
-                    val n = input.read(buf)
-                    if (n < 0) break
-                    readTotal += n
-                    if (readTotal > MAX_BINARY_BYTES) {
-                        return FotaDownloadOutcome.Parsed(FirmwareParseResult.InvalidFormat)
-                    }
-                    out.write(buf, 0, n)
-                    val pct = if (total > 0) (readTotal.toFloat() / total.toFloat()).coerceIn(0f, 1f) else 0f
-                    onProgress(pct, readTotal, total)
-                }
-            }
+            val bytes = conn.inputStream.use { input ->
+                readBoundedStream(
+                    input = input,
+                    initialCapacity = if (total > 0) total.toInt() else 2 * 1024 * 1024,
+                    totalHint = total,
+                    onProgress = onProgress,
+                )
+            } ?: return FotaDownloadOutcome.Parsed(FirmwareParseResult.InvalidFormat)
             FotaDownloadOutcome.Parsed(
-                FirmwareBinary.parseAndValidate(out.toByteArray(), filenameHint = versionHint),
+                FirmwareBinary.parseAndValidate(bytes, filenameHint = versionHint),
             )
         } catch (e: Exception) {
             FotaDownloadOutcome.NetworkError(classifyException(e))
         } finally {
             conn?.disconnect()
         }
+    }
+
+    private fun readBoundedStream(
+        input: InputStream,
+        initialCapacity: Int = 8192,
+        totalHint: Long = -1L,
+        onProgress: ((progress: Float, bytesRead: Long, totalBytes: Long) -> Unit)? = null,
+    ): ByteArray? {
+        val out = ByteArrayOutputStream(initialCapacity)
+        val buf = ByteArray(8192)
+        var readTotal = 0L
+        while (true) {
+            val n = input.read(buf)
+            if (n < 0) break
+            readTotal += n
+            if (readTotal > MAX_BINARY_BYTES) return null
+            out.write(buf, 0, n)
+            if (onProgress != null) {
+                val pct = if (totalHint > 0) (readTotal.toFloat() / totalHint.toFloat()).coerceIn(0f, 1f) else 0f
+                onProgress(pct, readTotal, totalHint)
+            }
+        }
+        return out.toByteArray()
     }
 
     private fun httpGetString(url: String, userAgent: String, accept: String): HttpTextResult {
